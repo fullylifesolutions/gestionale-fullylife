@@ -439,7 +439,7 @@ textarea{resize:vertical;min-height:58px}
       <div id="rows-c"></div>
       <div class="tots">
         <div class="tot-row"><span>Imponibile</span><span id="tn">€ 0,00</span></div>
-        <div class="tot-row"><span>IVA <select class="iva-sel" id="iva-r" onchange="calcTots()"><option value="0" selected>Esente</option><option value="4">4%</option><option value="10">10%</option><option value="22">22%</option></select></span><span id="ti">€ 0,00</span></div>
+        <div class="tot-row"><span>IVA <select class="iva-sel" id="iva-r" onchange="calcTots()"><option value="0" selected>Non soggetta</option><option value="4">4%</option><option value="10">10%</option><option value="22">22%</option></select></span><span id="ti">€ 0,00</span></div>
         <div class="tot-row tot-grand"><span>Totale</span><span id="tg">€ 0,00</span></div>
       </div>
     </div>
@@ -668,7 +668,7 @@ textarea{resize:vertical;min-height:58px}
             <option value="RF17">RF17 — Rivendita beni usati</option>
           </select>
         </div>
-        <div class="field"><label>Riferimento normativo IVA 0%</label><input type="text" id="s-rifnorm" placeholder="Art. 1 cc. 54-89 L. 190/2014"></div>
+        <div class="field"><label>Riferimento normativo IVA 0% (documenti fino al 31/12/2026)</label><input type="text" id="s-rifnorm" placeholder="Art. 1 cc. 54-89 L. 190/2014"></div>
         <div class="field"><label>Email invio XML a SDI</label><input type="email" id="s-emailsdi" placeholder="sdi01@pec.fatturapa.it"><span style="font-size:.7rem;color:var(--ink-3)">Cambia periodicamente: aggiornala quando l'Agenzia delle Entrate comunica il nuovo indirizzo</span></div>
       </div>
       <div class="field"><label>Testo piè di pagina PDF (regime, ritenuta…)</label><textarea id="s-footer" rows="2"></textarea></div>
@@ -1210,7 +1210,7 @@ async function enterProfile(id){
   curEmitter=data;curId=id;
   loadPD();updateSB();loadCatalog();loadClients();loadDocs();
   showScreen('app-shell');
-  document.getElementById('d-data').value=new Date().toISOString().split('T')[0];
+  document.getElementById('d-data').value=oggiLocale();
   document.getElementById('d-num').value='Assegnato all\'emissione';
   rows=[];editId=null;editNumero=null;editPrevRef=null;editClientRef=null;renderRows();
   goTo('home');
@@ -1642,7 +1642,7 @@ async function markPaid(id,e){
   if(!numero)return; // errore già mostrato da ensureNumero
   const{error}=await supabaseClient.from('invoices').update({
     stato:'pagato',pagato:true,numero,
-    data_pagamento:d.dataPagamento||new Date().toISOString().slice(0,10),
+    data_pagamento:d.dataPagamento||oggiLocale(),
     metodo_pagamento:d.metodoPagamento||'Bonifico bancario'
   }).eq('id',id);
   if(error){alert('Errore: '+error.message);return;}
@@ -1663,7 +1663,7 @@ function resetDoc(){
   document.getElementById('form-title').textContent='Nuovo documento';
   document.getElementById('d-tipo').value='preventivo';
   document.getElementById('d-num').value='Assegnato all\'emissione';
-  document.getElementById('d-data').value=new Date().toISOString().split('T')[0];
+  document.getElementById('d-data').value=oggiLocale();
   ['d-scad','d-cnome','d-cpiva','d-cemail','d-cind','d-ccap','d-ccomune','d-cprov','d-ccoddest','d-cpec','d-note'].forEach(id=>document.getElementById(id).value='');
   // IVA di partenza dal regime dell'emittente: forfettario (RF19) e minimi (RF02) = Esente, altrimenti 22%.
   document.getElementById('iva-r').value=['RF19','RF02'].includes(settings.regimeFiscale||'RF19')?'0':'22';
@@ -2451,6 +2451,7 @@ async function prtDoc(id,e){
   const d=docs.find(x=>x.id===id);if(!d)return;
   const n=d.righe.reduce((s,r)=>s+r.qty*r.price,0),iv=n*(d.ivaRate||0)/100,tot=n+iv;
   const s=settings;
+  const dicNuove=dicitureNuove(d.data); // diciture del commercialista per i documenti dal 01/01/2027
   // Firma emittente: scaricata dallo Storage privato e convertita in base64
   // PRIMA di aprire la finestra di stampa (che non ha sessione Supabase).
   // Se l'emittente non ha una firma caricata, fetchFirmaB64 torna null senza
@@ -2534,11 +2535,12 @@ ${logoHTML()}
 <table style="margin-top:2mm">
   <tbody>
     <tr class="tot"><td>Imponibile</td><td>${fe(n)}</td></tr>
-    <tr class="tot"><td>${d.ivaRate>0?`IVA ${d.ivaRate}%`:`IVA (esente) <span style="font-size:7.5pt;color:#888;font-weight:400">${s.riferimentoNormativo||'Art. 1 cc. 54-89 L. 190/2014'}</span>`}</td><td>${fe(iv)}</td></tr>
+    <tr class="tot"><td>${d.ivaRate>0?`IVA ${d.ivaRate}%`:dicNuove?`IVA (non soggetta)`:`IVA (esente) <span style="font-size:7.5pt;color:#888;font-weight:400">${s.riferimentoNormativo||'Art. 1 cc. 54-89 L. 190/2014'}</span>`}</td><td>${fe(iv)}</td></tr>
     <tr class="grand"><td>Totale</td><td>${fe(tot)}</td></tr>
   </tbody>
 </table>
-${(d.ivaRate===0||!d.ivaRate)&&n>77.47&&d.tipo!=='preventivo'?`<div class="nb" style="margin-top:3mm;font-size:8pt;color:#666">Imposta di bollo di € 2,00 assolta in modo virtuale ai sensi del D.M. 17/06/2014 (a carico del prestatore).</div>`:''}
+${dicNuove&&!(d.ivaRate>0)?`<div class="nb" style="margin-top:3mm;font-size:8pt;color:#666">${DIC_IVA}${['fattura','proforma'].includes(d.tipo)?'<br>'+DIC_RITENUTA:''}</div>`:''}
+${(d.ivaRate===0||!d.ivaRate)&&n>77.47&&d.tipo!=='preventivo'?`<div class="nb" style="margin-top:3mm;font-size:8pt;color:#666">${dicNuove?DIC_BOLLO:'Imposta di bollo di € 2,00 assolta in modo virtuale ai sensi del D.M. 17/06/2014 (a carico del prestatore).'}</div>`:''}
 ${d.note?`<div class="nb"><strong>Note:</strong> ${d.note}</div>`:''}
 ${s.iban?`<div class="nb" style="margin-top:3mm"><strong>Pagamento:</strong> Bonifico bancario — IBAN: ${s.iban}</div>`:''}
 ${refNote}${proformaNote}
@@ -2575,7 +2577,7 @@ async function convDoc(id, targetTipo, e){
   if(error){alert('Errore nell\'archiviazione del documento originale: '+error.message);return;}
   resetDoc();
   document.getElementById('d-tipo').value=targetTipo;
-  document.getElementById('d-data').value=new Date().toISOString().slice(0,10);
+  document.getElementById('d-data').value=oggiLocale();
   document.getElementById('d-cnome').value=d.cliente?.nome||'';document.getElementById('d-cpiva').value=d.cliente?.piva||'';
   document.getElementById('d-cemail').value=d.cliente?.email||'';document.getElementById('d-cind').value=d.cliente?.ind||'';
   document.getElementById('d-ccap').value=d.cliente?.cap||'';document.getElementById('d-ccomune').value=d.cliente?.comune||'';
@@ -2672,11 +2674,29 @@ function escXML(s){
     .replace(/[\u20AC]/g,'EUR')                  // simbolo euro €
     // Rimuove qualsiasi altro carattere fuori dal set Latin-1 stampabile
     .replace(/[^\x09\x0A\x0D\x20-\xFF]/g,'');
-  // Poi applica l'escape XML standard
-  return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+  // Poi l'escape XML. escXML si usa solo nel testo degli elementi (mai negli
+  // attributi): lì ' e " sono ammessi così come sono, e &apos;/&quot; vengono
+  // segnalati dai validatori perché alterano in modo invisibile la lunghezza.
+  return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 function fmtDate(d){// YYYY-MM-DD → già ok per FatturaPA
-  if(!d)return new Date().toISOString().slice(0,10);return d;}
+  if(!d)return oggiLocale();return d;}
+// Data di oggi (YYYY-MM-DD) in ora locale. toISOString() lavora in UTC: tra
+// mezzanotte e l'1-2 di notte italiane darebbe il giorno prima (a Capodanno il 31/12).
+function oggiLocale(){const t=new Date();return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');}
+// ── Diciture regime forfettario (testi del commercialista) ──
+// Valgono per i documenti con data dal DICITURE_DAL in poi; i documenti
+// precedenti restano con le diciture di prima (ristampa identica).
+const DICITURE_DAL='2027-01-01';
+const DIC_IVA='Operazione effettuata ai sensi dell’art. 1, commi da 54 a 89 della Legge n. 190/2014 – Regime forfettario.';
+const DIC_RITENUTA='Si richiede la non applicazione della ritenuta alla fonte a titolo d\'acconto ai sensi dell\'art. 1, comma 67 della Legge n. 190/2014.';
+const DIC_BOLLO='Imposta di bollo assolta in modo virtuale ai sensi dell\'art. 15 del D.P.R. n. 642/1972 (ovvero D.M. 17 giugno 2014 per fatture elettroniche).';
+// <RiferimentoNormativo> ha un limite di 100 caratteri: DIC_IVA (106) non ci sta,
+// quindi qui va la forma breve e il testo completo va in <Causale>.
+const RIFNORM_BREVE='Art. 1, commi da 54 a 89, L. n. 190/2014 - Regime forfettario';
+function dicitureNuove(data){return (data||oggiLocale())>=DICITURE_DAL;}
+// Nell'XML l'apostrofo e il trattino tipografici di DIC_IVA (fuori dal Latin-1
+// ammesso da FatturaPA) li riporta alla forma semplice escXML.
 function fmtDateIT(d){if(!d)return'—';const p=d.split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:d;}
 function fmtAmt(v){return Number(v).toFixed(2);}
 
@@ -2730,7 +2750,7 @@ async function genXML(id,e){
   // Numero fattura: estrae solo la parte numerica progressiva (formato PREFISSO-NUM-ANNO)
   const numMatch=d.num.match(/-(\d+)-\d{4}$/);
   const numFattura=numMatch?numMatch[1]:d.num.replace(/[^0-9]/g,'')||'1';
-  const annoFattura=(d.data||new Date().toISOString().slice(0,10)).slice(0,4);
+  const annoFattura=(d.data||oggiLocale()).slice(0,4);
 
   // Aliquota IVA
   const aliquota=d.ivaRate||0;
@@ -2782,6 +2802,9 @@ async function genXML(id,e){
   const imponibileR=round2(imponibileCalc);
   const impostaR=round2(imponibileR*aliquota/100);
   const totaleR=round2(imponibileR+impostaR);
+  // Diciture del commercialista in <Causale>: solo IVA 0 (forfettario) e data dal 01/01/2027
+  const bolloSi=aliquota===0&&imponibileR>77.47;
+  const dicNuove=aliquota===0&&dicitureNuove(d.data);
 
   const xml=`<?xml version="1.0" encoding="UTF-8"?>
 <p:FatturaElettronica versione="FPR12"
@@ -2861,7 +2884,8 @@ async function genXML(id,e){
           <ImportoBollo>2.00</ImportoBollo>
         </DatiBollo>`:''}
         <ImportoTotaleDocumento>${fmtAmt(totaleR)}</ImportoTotaleDocumento>${d.note?`
-        <Causale>${escXML(cut(d.note,200))}</Causale>`:''}
+        <Causale>${escXML(cut(d.note,200))}</Causale>`:''}${dicNuove?[DIC_IVA,DIC_RITENUTA,...(bolloSi?[DIC_BOLLO]:[])].map(t=>`
+        <Causale>${escXML(cut(t,200))}</Causale>`).join(''):''}
       </DatiGeneraliDocumento>
     </DatiGenerali>
 
@@ -2882,7 +2906,7 @@ ${righeCalc.map((r,i)=>`      <DettaglioLinee>
         <Natura>${escXML(natura)}</Natura>`:''}
         <ImponibileImporto>${fmtAmt(imponibileR)}</ImponibileImporto>
         <Imposta>${fmtAmt(impostaR)}</Imposta>${aliquota===0?`
-        <RiferimentoNormativo>${escXML(cut(s.riferimentoNormativo||'Operazione in regime forfettario ex art. 1 cc. 54-89 L. 190/2014',100))}</RiferimentoNormativo>`:''}
+        <RiferimentoNormativo>${escXML(cut(dicNuove?RIFNORM_BREVE:(s.riferimentoNormativo||'Operazione in regime forfettario ex art. 1 cc. 54-89 L. 190/2014'),100))}</RiferimentoNormativo>`:''}
       </DatiRiepilogo>
     </DatiBeniServizi>
 
@@ -3084,7 +3108,7 @@ function creaNotaCredito(id,e){
   // direttamente a una bozza creata qui.
   resetDoc();
   document.getElementById('d-tipo').value='nota_credito';
-  document.getElementById('d-data').value=new Date().toISOString().slice(0,10);
+  document.getElementById('d-data').value=oggiLocale();
   document.getElementById('d-cnome').value=d.cliente?.nome||'';document.getElementById('d-cpiva').value=d.cliente?.piva||'';
   document.getElementById('d-cemail').value=d.cliente?.email||'';document.getElementById('d-cind').value=d.cliente?.ind||'';
   document.getElementById('d-ccap').value=d.cliente?.cap||'';document.getElementById('d-ccomune').value=d.cliente?.comune||'';
@@ -3294,7 +3318,7 @@ async function generaDaTranche(trancheId,targetTipo,e){
   // tranche del piano possono ancora essere da fatturare.
   resetDoc();
   document.getElementById('d-tipo').value=targetTipo;
-  document.getElementById('d-data').value=new Date().toISOString().slice(0,10);
+  document.getElementById('d-data').value=oggiLocale();
   document.getElementById('d-cnome').value=prev.cliente_nome||'';
   document.getElementById('d-cpiva').value=prev.cliente_piva||'';
   document.getElementById('d-cemail').value=prev.cliente_email||'';
@@ -3638,7 +3662,7 @@ async function initLegalEngine(){
   sel.innerHTML='<option value="">— Seleziona template —</option>'+
     legalTemplates.map(t=>`<option value="${t.id}">${t.nome}</option>`).join('');
   document.getElementById('legal-attori-fields').innerHTML='';
-  document.getElementById('legal-data').value=new Date().toISOString().slice(0,10);
+  document.getElementById('legal-data').value=oggiLocale();
 }
 // Deriva la UI di selezione dagli 'attori' del template scelto — nessun
 // campo cablato "2 consulenti + azienda": un template con attori diversi
