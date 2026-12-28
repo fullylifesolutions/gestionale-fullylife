@@ -88,8 +88,11 @@ Regola di sicurezza critica: poter vedere/fatturare un soggetto **non deve**
 dare accesso ai suoi dati sanitari — la RLS sanitaria resta ancorata alle
 tabelle sanitarie, va verificata dopo ogni cambiamento qui.
 
-Cosa **non** cambia: la logica di generazione XML FatturaPA (frontend) resta
-invariata — qui si modella *dove* stanno i dati, non *come* si genera l'XML.
+Durante la migrazione la logica di generazione XML FatturaPA (frontend) è
+rimasta invariata: lì si modellava *dove* stanno i dati, non *come* si genera
+l'XML. Da dicembre 2026 `genXML` evolve per motivi fiscali (vedi "Diciture
+forfettario con decorrenza" sotto): ogni modifica va validata con XML di prova
+su un validatore FatturaPA prima del push.
 
 ## Work Calendar (dominio 5 — vive nel repo GESPP, non qui)
 
@@ -232,3 +235,18 @@ documento al suo salvataggio (`pendingTravelMoveFrom` →
 `travel_trip_move_invoice`). Chi tocca `saveDoc`/`convDoc`/`resetDoc`/`editDoc`
 deve preservare questi agganci: sono la difesa contro la doppia fatturazione
 di una trasferta.
+
+**Diciture forfettario con decorrenza (dal 01/01/2027).** Le diciture del
+commercialista (IVA, non applicazione ritenuta, bollo virtuale) sono costanti
+`DIC_IVA`/`DIC_RITENUTA`/`DIC_BOLLO` accanto a `fmtDate`, attive per i
+documenti con `data >= DICITURE_DAL` (`dicitureNuove(d.data)`): i documenti
+precedenti si ristampano identici. PDF (`prtDoc`): "IVA (non soggetta)" +
+riquadro diciture (ritenuta solo fattura/proforma, bollo come prima esclusi i
+preventivi). XML (`genXML`): testi completi in `<Causale>` ripetuta, e in
+`<RiferimentoNormativo>` la forma breve `RIFNORM_BREVE` perché `DIC_IVA` (106
+car.) supera il limite di 100; il campo Impostazioni "Riferimento normativo"
+vale solo per i documenti fino al 31/12/2026. `escXML` riporta i caratteri
+tipografici al Latin-1 e non codifica più `'`/`"` (si usa solo nel testo degli
+elementi, mai negli attributi). Le date di default usano `oggiLocale()`, mai
+`toISOString()` (UTC: a Capodanno darebbe il 31/12). Prossimo passo previsto:
+più Nature IVA per riga (N2.2/N1) con un DatiRiepilogo per Natura.
