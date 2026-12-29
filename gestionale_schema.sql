@@ -916,3 +916,23 @@ create constraint trigger trg_tranche_percentuali
 --     su emitter_settings/can_bill() per escludere falsi positivi da
 --     sessione mal configurata).
 -- ============================================================================
+
+-- ============================================================================
+-- AGGIUNTA 2026-12: righe con categoria fiscale (multi-natura N2.2/N1)
+-- Script applicato a mano: Desktop/multinatura_invoice_lines.sql (copia qui sotto).
+-- ============================================================================
+alter table public.invoice_lines
+    add column if not exists categoria text not null default 'compenso',
+    add column if not exists travel_trip_id uuid references public.travel_trips(id) on delete set null;
+
+alter table public.invoice_lines drop constraint if exists invoice_lines_categoria_check;
+alter table public.invoice_lines add constraint invoice_lines_categoria_check
+    check (categoria in ('compenso','chilometrico','rimborso_n22','rimborso_n1'));
+
+create index if not exists idx_lines_travel_trip on public.invoice_lines(travel_trip_id);
+
+-- Verifica (deve restituire 2 righe: categoria e travel_trip_id)
+select column_name, data_type, column_default
+from information_schema.columns
+where table_schema='public' and table_name='invoice_lines'
+  and column_name in ('categoria','travel_trip_id');

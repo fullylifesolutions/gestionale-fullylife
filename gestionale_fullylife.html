@@ -108,7 +108,8 @@ textarea{resize:vertical;min-height:58px}
 .row-ed{background:var(--bg);border-radius:var(--r8);margin-bottom:5px;padding:8px 10px}
 .row-ed-top{display:flex;align-items:center;gap:6px;margin-bottom:5px}
 .row-ed-top .desc{flex:1}
-.row-ed-bot{display:flex;align-items:center;gap:6px}
+.row-ed-bot{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.row-ed-bot .cat{width:205px;flex-shrink:0;font-size:.78rem}
 .row-ed-bot .qty{width:64px;flex-shrink:0}
 .row-ed-bot .um{width:76px;flex-shrink:0}
 .row-ed-bot .pz{width:130px;min-width:130px;flex-shrink:0}
@@ -274,7 +275,7 @@ textarea{resize:vertical;min-height:58px}
 
   <!-- Barra limite forfettario -->
   <div class="card">
-    <div class="card-head"><div class="hl"><div class="ci">📊</div><div><h3>Monitoraggio limite forfettario</h3><p>Fatturato anno corrente vs limite 85.000 €</p></div></div></div>
+    <div class="card-head"><div class="hl"><div class="ci">📊</div><div><h3>Monitoraggio limite forfettario</h3><p>Compensi anno corrente vs limite 85.000 € (rimborsi spese esclusi)</p></div></div></div>
     <div class="card-body">
       <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">
         <span id="forf-label" style="font-size:.88rem;font-weight:500">€ 0,00 fatturati</span>
@@ -439,6 +440,7 @@ textarea{resize:vertical;min-height:58px}
       <div id="rows-c"></div>
       <div class="tots">
         <div class="tot-row"><span>Imponibile</span><span id="tn">€ 0,00</span></div>
+        <div class="tot-row" id="t-split" style="display:none;font-size:.75rem;color:var(--ink-2)"><span>di cui</span><span id="tsplit"></span></div>
         <div class="tot-row"><span>IVA <select class="iva-sel" id="iva-r" onchange="calcTots()"><option value="0" selected>Non soggetta</option><option value="4">4%</option><option value="10">10%</option><option value="22">22%</option></select></span><span id="ti">€ 0,00</span></div>
         <div class="tot-row tot-grand"><span>Totale</span><span id="tg">€ 0,00</span></div>
       </div>
@@ -587,7 +589,7 @@ textarea{resize:vertical;min-height:58px}
 <!-- VIAGGIO -->
 <!-- Le trasferte si registrano in GESPP (tab "Trasferte", ogni consulente per
      le aziende assegnate); qui chi fattura le vede e le inserisce in un
-     documento in bozza. Tabelle travel_trips/travel_trip_days. -->
+     documento in bozza. Tabelle travel_trips/travel_trip_expenses (vecchie trasferte: travel_trip_days). -->
 <div id="sec-viaggio" class="section">
   <div class="topbar"><h2>Spese di viaggio</h2><a class="btn btn-sm" id="tr-gespp-link" target="_blank" rel="noopener">Registra una trasferta in GESPP ↗</a></div>
   <div class="ib">Le trasferte si registrano in <strong>GESPP → Trasferte</strong>, con giorno di partenza e di rientro e le spese giorno per giorno. Qui le inserisci in un documento in bozza o in un preventivo, oppure generi la nota spese in PDF.</div>
@@ -895,7 +897,7 @@ textarea{resize:vertical;min-height:58px}
       <h3>Aggiungi spese in un documento</h3>
       <button class="btn btn-sm" onclick="closeOv('transfer')">✕</button>
     </div>
-    <p style="font-size:.8rem;color:var(--ink-2);margin-bottom:14px">Le spese verranno aggiunte come voce <em>"Rimborso spese trasferta"</em> nel documento scelto. Sono elencati i documenti <strong>in bozza</strong> e i <strong>preventivi</strong>, mai fatture o proforma già emesse. Ricorda che in regime forfettario concorrono al fatturato.</p>
+    <p style="font-size:.8rem;color:var(--ink-2);margin-bottom:14px">Le spese verranno aggiunte come voci distinte nel documento scelto: il <em>rimborso chilometrico ACI</em> come compenso, ogni altra spesa come <em>rimborso spese (N2.2)</em>, da cambiare in <em>N1</em> se il documento di spesa è intestato al cliente. Sono elencati i documenti <strong>in bozza</strong> e i <strong>preventivi</strong>, mai fatture o proforma già emesse. Il rimborso chilometrico concorre alla soglia del forfettario, i rimborsi spese no.</p>
     <div id="transfer-doc-list" style="display:flex;flex-direction:column;gap:5px;max-height:320px;overflow-y:auto"></div>
     <div style="border-top:1px solid var(--border);margin-top:12px;padding-top:12px">
       <button class="btn btn-primary" onclick="transferToNewDoc()">
@@ -1129,7 +1131,8 @@ function savePD(){
 function fromDbInvoice(row){
   const statoUi={bozza:'bozza',emesso:'inviato',pagato:'pagato',annullato:'annullato'}[row.stato]||row.stato;
   const righe=(row.invoice_lines||[]).slice().sort((a,b)=>a.numero_linea-b.numero_linea)
-    .map(l=>({id:l.id,desc:l.descrizione,qty:l.quantita,um:l.unita_misura,price:l.prezzo_unitario}));
+    .map(l=>({id:l.id,desc:l.descrizione,qty:l.quantita,um:l.unita_misura,price:l.prezzo_unitario,
+      cat:l.categoria||'compenso',travelTripId:l.travel_trip_id||undefined}));
   return{
     id:row.id,tipo:row.tipo,num:row.numero,numero:row.numero,data:row.data,scadenza:row.scadenza,
     cliente:{nome:row.cliente_nome,piva:row.cliente_piva,email:row.cliente_email,ind:row.cliente_indirizzo,
@@ -1489,7 +1492,10 @@ function showMsg(text,type){const bg=type==='warn'?'var(--amber)':type==='error'
 function renderDash(){
   const anno=parseInt(settings.anno||new Date().getFullYear());
   // Fatturato = fatture definitive dell'anno (escluse archiviate)
-  const tf=docs.filter(d=>d.tipo==='fattura'&&!d.archiviato&&(d.data||'').startsWith(anno)).reduce((s,d)=>s+d.totale,0);
+  const fattAnno=docs.filter(d=>d.tipo==='fattura'&&!d.archiviato&&(d.data||'').startsWith(anno));
+  const tf=fattAnno.reduce((s,d)=>s+d.totale,0);
+  // Soglia forfettario: solo i compensi (compenso + chilometrico), non i rimborsi spese
+  const tc=fattAnno.reduce((s,d)=>s+docCompensi(d),0);
   // Preventivi aperti = preventivi non archiviati, al netto delle tranche già in proforma o fatturate.
   // Le tranche sono in imponibile, il totale preventivo include IVA/bollo: si toglie
   // la stessa quota proporzionale dal totale. Un preventivo tutto fatturato non conta.
@@ -1505,7 +1511,7 @@ function renderDash(){
   // Pagati = fatture definitive (escluse archiviate)
   const pg=docs.filter(d=>d.tipo==='fattura'&&!d.archiviato).length;
   const LIMITE=85000;
-  const pct=Math.min(100,tf/LIMITE*100);
+  const pct=Math.min(100,tc/LIMITE*100);
   const barColor=pct>=90?'var(--red)':pct>=70?'var(--amber)':'var(--green)';
   const oggi=new Date();oggi.setHours(0,0,0,0);
   const tra7=new Date(oggi);tra7.setDate(tra7.getDate()+7);
@@ -1513,7 +1519,7 @@ function renderDash(){
   const diColor=di>0?'color:var(--red)':'';
 
   document.getElementById('dash-stats').innerHTML=
-    '<div class="stat"><div class="stat-label">Fatturato '+anno+'</div><div class="stat-val">'+fe(tf)+'</div><div class="stat-sub">'+pct.toFixed(0)+'% del limite forfettario</div></div>'+
+    '<div class="stat"><div class="stat-label">Fatturato '+anno+'</div><div class="stat-val">'+fe(tf)+'</div><div class="stat-sub">'+pct.toFixed(0)+'% del limite forfettario (compensi '+fe(tc)+')</div></div>'+
     '<div class="stat"><div class="stat-label">Da incassare</div><div class="stat-val" style="'+diColor+'">'+fe(di)+'</div><div class="stat-sub">proforma in attesa</div></div>'+
     '<div class="stat"><div class="stat-label">Preventivi aperti</div><div class="stat-val">'+fe(tp)+'</div><div class="stat-sub">'+preventiviAperti.length+' doc</div></div>'+
     '<div class="stat"><div class="stat-label">Fatture emesse</div><div class="stat-val">'+pg+'</div><div class="stat-sub">nel '+anno+'</div></div>';
@@ -1669,7 +1675,51 @@ function resetDoc(){
   document.getElementById('iva-r').value=['RF19','RF02'].includes(settings.regimeFiscale||'RF19')?'0':'22';
   document.getElementById('d-svc').checked=false;renderRows();
 }
-function addRow(p){rows.push({id:String(Date.now()),desc:p?p.nome:'',qty:1,um:p?p.um:'ora',price:p?p.prezzo:0});renderRows();}
+// ══ CATEGORIE FISCALI DELLE RIGHE (multi-natura) ══
+// Unica fonte della regola categoria → Natura IVA / soglia forfettario.
+// Salvata in invoice_lines.categoria; le righe senza categoria valgono 'compenso'.
+//   [chiave, etichetta, Natura con IVA 0, concorre alla soglia (compenso),
+//    TipoDato AltriDatiGestionali in XML]
+// RISPAN (indicazione del commercialista): SOLO sui rimborsi spese analitici,
+// così SdI/AdE non li contano tra i compensi né nel limite degli 85.000 €.
+// Non va sul chilometrico (è un compenso) né sulle anticipazioni art. 15 (N1).
+// TipoCessionePrestazione resta vuoto: AC è per le prestazioni accessorie.
+const LINE_CATS=[
+  ['compenso','Compenso','N2.2',true,''],
+  ['chilometrico','Rimborso km ACI (compenso)','N2.2',true,''],
+  ['rimborso_n22','Rimborso spese (N2.2)','N2.2',false,'RISPAN'],
+  ['rimborso_n1','Spesa anticipata art. 15 (N1)','N1',false,'']];
+const LINE_CAT_MAP=Object.fromEntries(LINE_CATS.map(([k,l,n,c,td])=>[k,{label:l,natura:n,compenso:c,tipoDato:td}]));
+function lineCat(r){return LINE_CAT_MAP[r&&r.cat]?r.cat:'compenso';}
+// Aliquota effettiva della riga: le spese anticipate art. 15 sono sempre fuori campo IVA.
+function lineAliq(r,rt){return lineCat(r)==='rimborso_n1'?0:(Number(rt)||0);}
+// Natura solo se l'aliquota della riga è 0 (con aliquota > 0 la Natura non va indicata).
+function lineNatura(r,rt){return lineAliq(r,rt)===0?LINE_CAT_MAP[lineCat(r)].natura:'';}
+// Totali del documento con la stessa regola dell'XML: arrotondamento riga per
+// riga, un gruppo per coppia aliquota+Natura (= un DatiRiepilogo ciascuno).
+function docTotals(righe,rt){
+  const r2=n=>Math.round((n+Number.EPSILON)*100)/100;
+  const linee=(righe||[]).map(r=>({...r,cat:lineCat(r),prezzoTot:r2((Number(r.qty)||0)*(Number(r.price)||0)),
+    aliq:lineAliq(r,rt),natura:lineNatura(r,rt)}));
+  const gruppi=[];
+  linee.forEach(l=>{
+    let g=gruppi.find(x=>x.aliq===l.aliq&&x.natura===l.natura);
+    if(!g){g={aliq:l.aliq,natura:l.natura,imponibile:0};gruppi.push(g);}
+    g.imponibile+=l.prezzoTot;
+  });
+  gruppi.forEach(g=>{g.imponibile=r2(g.imponibile);g.imposta=r2(g.imponibile*g.aliq/100);});
+  const somma=f=>r2(linee.filter(f).reduce((s,l)=>s+l.prezzoTot,0));
+  const imponibile=r2(gruppi.reduce((s,g)=>s+g.imponibile,0));
+  const imposta=r2(gruppi.reduce((s,g)=>s+g.imposta,0));
+  return{linee,gruppi,imponibile,imposta,totale:r2(imponibile+imposta),
+    compensi:somma(l=>LINE_CAT_MAP[l.cat].compenso),
+    rimborsi:somma(l=>!LINE_CAT_MAP[l.cat].compenso),
+    rimborsiN1:somma(l=>l.cat==='rimborso_n1'),
+    baseBollo:r2(gruppi.filter(g=>g.aliq===0).reduce((s,g)=>s+g.imponibile,0))};
+}
+// Compensi di un documento salvato (base della soglia forfettario)
+function docCompensi(d){return docTotals(d.righe,d.ivaRate).compensi;}
+function addRow(p){rows.push({id:String(Date.now()),desc:p?p.nome:'',qty:1,um:p?p.um:'ora',price:p?p.prezzo:0,cat:'compenso'});renderRows();}
 function renderRows(){
   const c=document.getElementById('rows-c');
   if(!rows.length){c.innerHTML='<p style="font-size:.79rem;color:var(--ink-3);margin-bottom:7px">Nessuna voce — usa i pulsanti qui sopra.</p>';calcTots();return;}
@@ -1682,6 +1732,7 @@ function renderRows(){
       <div class="row-ed-bot">
         <input type="number" class="qty" min="0" step="1" value="${r.qty}" oninput="upRow('${r.id}','qty',this.value)" placeholder="Qtà">
         <input type="text" class="um" value="${r.um}" oninput="upRow('${r.id}','um',this.value)" placeholder="U.M.">
+        <select class="cat" onchange="upRow('${r.id}','cat',this.value)" title="Categoria fiscale della voce (Natura IVA in fattura elettronica)">${LINE_CATS.map(([k,l])=>`<option value="${k}"${lineCat(r)===k?' selected':''}>${l}</option>`).join('')}</select>
         <div style="display:flex;align-items:center;gap:0;flex-shrink:0">
           <span style="padding:0 6px 0 8px;font-size:.85rem;color:var(--ink-2);background:var(--border);border:1.5px solid var(--border);border-right:none;border-radius:var(--r8) 0 0 var(--r8);height:34px;display:flex;align-items:center;line-height:1">€</span>
           <input type="number" class="pz" min="0" step="0.01" value="${r.price}" oninput="upRow('${r.id}','price',this.value)" placeholder="0,00" style="border-radius:0 var(--r8) var(--r8) 0;border-left:none">
@@ -1694,9 +1745,12 @@ function renderRows(){
 function upRow(id,f,v){const r=rows.find(x=>x.id===id);if(!r)return;r[f]=(f==='qty'||f==='price')?parseFloat(v)||0:v;const el=document.querySelector(`[data-id="${id}"] .tot`);if(el)el.textContent=fe(r.qty*r.price);calcTots();}
 function rmRow(id){rows=rows.filter(r=>r.id!==id);renderRows();}
 function calcTots(){
-  const n=rows.reduce((s,r)=>s+r.qty*r.price,0);
-  const rt=parseFloat(document.getElementById('iva-r').value)||0,iv=n*rt/100;
-  document.getElementById('tn').textContent=fe(n);document.getElementById('ti').textContent=fe(iv);document.getElementById('tg').textContent=fe(n+iv);
+  const rt=parseFloat(document.getElementById('iva-r').value)||0,T=docTotals(rows,rt);
+  document.getElementById('tn').textContent=fe(T.imponibile);document.getElementById('ti').textContent=fe(T.imposta);document.getElementById('tg').textContent=fe(T.totale);
+  // Compensi (soglia forfettario) e rimborsi separati, solo se ci sono rimborsi
+  const sp=document.getElementById('t-split');
+  sp.style.display=T.rimborsi?'':'none';
+  document.getElementById('tsplit').textContent=`compensi ${fe(T.compensi)} · rimborsi ${fe(T.rimborsi)}${T.rimborsiN1?` (di cui art. 15 ${fe(T.rimborsiN1)})`:''}`;
 }
 async function saveDoc(status,trancheId){
   const cn=document.getElementById('d-cnome').value.trim();
@@ -1709,9 +1763,9 @@ async function saveDoc(status,trancheId){
   if(travelTripId){
     const{data:tr,error:trErr}=await supabaseClient.from('travel_trips').select('invoice_id').eq('id',travelTripId).single();
     if(trErr){alert('Errore nel controllo della trasferta: '+trErr.message);return false;}
-    if(tr.invoice_id&&tr.invoice_id!==editId){alert('Questa trasferta è già stata inserita in un altro documento. Togli la voce "Rimborso spese trasferta" prima di salvare.');return false;}
+    if(tr.invoice_id&&tr.invoice_id!==editId){alert('Questa trasferta è già stata inserita in un altro documento. Togli le voci della trasferta prima di salvare.');return false;}
   }
-  const n=rows.reduce((s,r)=>s+r.qty*r.price,0),rt=parseFloat(document.getElementById('iva-r').value)||0;
+  const rt=parseFloat(document.getElementById('iva-r').value)||0,T=docTotals(rows,rt);
   const statoDb={bozza:'bozza',inviato:'emesso',pagato:'pagato'}[status]||status;
 
   let numero=editNumero;
@@ -1728,8 +1782,9 @@ async function saveDoc(status,trancheId){
 
   const payload={
     emitter_id:curId,tipo,numero,data,scadenza:document.getElementById('d-scad').value||null,
-    aliquota_iva:rt,imponibile:n,imposta:parseFloat((n*rt/100).toFixed(2)),
-    totale:parseFloat((n*(1+rt/100)).toFixed(2)),note:document.getElementById('d-note').value||null,
+    // Totali con la stessa regola dell'XML (le righe N1 non hanno IVA)
+    aliquota_iva:rt,imponibile:T.imponibile,imposta:T.imposta,
+    totale:T.totale,note:document.getElementById('d-note').value||null,
     stato:statoDb,pagato:statoDb==='pagato',
     cliente_nome:cliente.nome||null,cliente_piva:cliente.piva||null,cliente_email:cliente.email||null,
     cliente_indirizzo:cliente.ind||null,cliente_cap:cliente.cap||null,cliente_comune:cliente.comune||null,
@@ -1755,7 +1810,8 @@ async function saveDoc(status,trancheId){
   if(delErr){alert('Errore nel salvataggio delle righe: '+delErr.message);return false;}
   if(rows.length){
     const linePayload=rows.map((r,i)=>({invoice_id:invoiceId,numero_linea:i+1,descrizione:r.desc,
-      quantita:r.qty,unita_misura:r.um,prezzo_unitario:r.price,prezzo_totale:r.qty*r.price}));
+      quantita:r.qty,unita_misura:r.um,prezzo_unitario:r.price,prezzo_totale:r.qty*r.price,
+      categoria:lineCat(r),travel_trip_id:r.travelTripId||null}));
     const{error:linesErr}=await supabaseClient.from('invoice_lines').insert(linePayload);
     if(linesErr){alert('Errore nel salvataggio delle righe: '+linesErr.message);return false;}
   }
@@ -2374,7 +2430,7 @@ async function saveSettings(){
   savePD();updateSB();alert('Impostazioni salvate.');
 }
 
-// ══ TRAVEL — trasferte registrate in GESPP (travel_trips / travel_trip_days) ══
+// ══ TRAVEL — trasferte registrate in GESPP (travel_trips / travel_trip_expenses) ══
 // Qui si leggono e basta: si creano e modificano in GESPP (tab "Trasferte").
 // Chi fattura le inserisce in un documento in BOZZA; dopo il salvataggio del
 // documento la trasferta viene collegata (travel_trip_link_invoice) e sparisce
@@ -2384,16 +2440,66 @@ const GESPP_URL=new URL('../GESPP/spp_dashboard.html',window.location.href).href
 // arrotondamento al centesimo senza errori di virgola mobile (65.435 → 65.44, come round() di Postgres)
 function tripR2(v){const n=Number(v)||0;return Number(Math.round(n+'e2')+'e-2');}
 function tripDayTotal(d){return tripR2(TRIP_VOCI.reduce((s,[k])=>s+tripR2(d[k]),0));}
-function tripTotal(t){return tripR2(tripR2(t.rimborso_km)+(t.travel_trip_days||[]).reduce((s,d)=>s+tripDayTotal(d),0));}
+// Spese di una trasferta: elenco analitico (travel_trip_expenses: una riga per
+// documento di spesa) se c'è, altrimenti ricostruito dalla vecchia griglia per
+// giorni (travel_trip_days), senza fornitore né numero (legacy). Stessa regola
+// di trTripSpese in GESPP.
+function tripSpese(t){
+  const ex=(t&&t.travel_trip_expenses)||[];
+  if(ex.length)return ex.slice().sort((a,b)=>(a.ordine||0)-(b.ordine||0))
+    .map(e=>({voce:e.voce,data:e.data_documento,fornitore:e.fornitore||'',numero:e.numero_documento||'',importo:tripR2(e.importo),n1:!!e.intestata_cliente,
+      tipo:e.tipo_documento||'cartaceo',allegato:e.allegato_path||'',allegatoNome:e.allegato_nome||'',
+      tratta:e.voce==='pedaggi'?(e.tratta||''):''}));
+  const out=[];
+  ((t&&t.travel_trip_days)||[]).slice().sort((a,b)=>a.giorno.localeCompare(b.giorno)).forEach(d=>
+    TRIP_VOCI.forEach(([k])=>{if(tripR2(d[k])>0)out.push({voce:k,data:d.giorno,fornitore:'',numero:'',importo:tripR2(d[k]),n1:false,legacy:true});}));
+  return out;
+}
+const TRIP_TIPI_DOC={cartaceo:'Cartaceo',pdf_email:'PDF via email',fattura_elettronica:'Fattura elettronica'};
+// Allegati delle spese (bucket privato "trasferte", caricati da GESPP): si
+// aprono con un URL firmato di 2 minuti, la finestra si apre prima dell'await
+// perché il browser non la blocchi.
+async function openTripAtt(path){
+  const w=window.open('','_blank');
+  const{data,error}=await supabaseClient.storage.from('trasferte').createSignedUrl(path,120);
+  if(error||!data){if(w)w.close();alert('Impossibile aprire l\'allegato: '+(error?error.message:''));return;}
+  if(w)w.location=data.signedUrl;else window.location.href=data.signedUrl;
+}
+function toggleTripAtt(id){const el=document.getElementById('tr-att-'+id);if(el)el.style.display=el.style.display==='none'?'':'none';}
+function tripVoce(k){return((TRIP_VOCI.find(([x])=>x===k)||[k,k])[1]).replace(/^\S+\s/,'');}
+function tripTotal(t){return tripR2(tripR2(t.rimborso_km)+tripSpese(t).reduce((s,e)=>s+e.importo,0));}
 function tripFmt(d){return new Date(d+'T12:00:00').toLocaleDateString('it-IT');}
 function tripPeriodo(t){return t.data_partenza===t.data_rientro?tripFmt(t.data_partenza):`${tripFmt(t.data_partenza)} – ${tripFmt(t.data_rientro)}`;}
 function tripCompany(t){return t.companies?.ragione_sociale||'—';}
-function tripLineDesc(t){
+// Righe documento di una trasferta: il rimborso chilometrico ACI è un compenso
+// (riga distinta, categoria 'chilometrico'); ogni documento di spesa è una riga
+// analitica con unità di misura "Spesa": 'rimborso_n1' se intestato al cliente
+// (art. 15), altrimenti 'rimborso_n22'. Tutte le righe portano travelTripId.
+// La somma delle righe è uguale a tripTotal(t).
+function tripRows(t){
   const quando=t.data_partenza===t.data_rientro?`del ${tripFmt(t.data_partenza)}`:`dal ${tripFmt(t.data_partenza)} al ${tripFmt(t.data_rientro)}`;
-  return `Rimborso spese trasferta ${t.partenza} - ${t.destinazione} ${quando}`;
+  const tr=`trasferta ${t.partenza} - ${t.destinazione} ${quando}`;
+  const base=Date.now();let i=0;
+  const riga=(desc,price,cat,um)=>({id:String(base+(i++)),desc,qty:1,um,price,cat,travelTripId:t.id});
+  const out=[];
+  const rm=tripR2(t.rimborso_km);
+  if(rm>0){
+    const kmTot=tripR2((Number(t.km_andata)||0)*(t.andata_ritorno?2:1));
+    out.push(riga(`Rimborso chilometrico calcolato con tabella ACI: ${String(kmTot).replace('.',',')} km${t.andata_ritorno?' A/R':''} × € ${(Number(t.tariffa_km)||0).toFixed(4).replace('.',',')}/km — ${tr}`,rm,'chilometrico','Rimb. Km'));
+  }
+  tripSpese(t).forEach(e=>{
+    // es. "Rimborso spese vitto: Trattoria X, doc. n. 124 del 05/01/2027 — trasferta …"
+    //     "Rimborso spese pedaggi: Unipol Move, tratta Milano → Busto Arsizio, transito del 05/01/2027 — …"
+    const parti=[e.fornitore,e.tratta?`tratta ${e.tratta}`:'',e.numero?`${e.tipo==='fattura_elettronica'?'fattura':'doc.'} n. ${e.numero}`:''].filter(Boolean);
+    // pedaggio senza numero (fattura del telepedaggio del mese dopo): si cita il transito
+    const quandoSp=(e.voce==='pedaggi'&&!e.numero?'transito del ':'del ')+tripFmt(e.data);
+    const sep=parti.length&&e.voce==='pedaggi'&&!e.numero?', ':' ';
+    out.push(riga(`Rimborso spese ${tripVoce(e.voce).toLowerCase()}${parti.length?': '+parti.join(', '):''}${sep}${quandoSp} — ${tr}`,e.importo,e.n1?'rimborso_n1':'rimborso_n22','Spesa'));
+  });
+  return out;
 }
 async function loadTrips(){
-  const{data,error}=await supabaseClient.from('travel_trips').select('*, travel_trip_days(*), companies(ragione_sociale)').order('data_partenza',{ascending:false});
+  const{data,error}=await supabaseClient.from('travel_trips').select('*, travel_trip_days(*), travel_trip_expenses(*), companies(ragione_sociale)').order('data_partenza',{ascending:false});
   if(error){trips=[];document.getElementById('trip-list').innerHTML=`<p style="font-size:.83rem;color:var(--red)">Errore nel caricamento delle trasferte: ${esc(error.message)}</p>`;return false;}
   trips=data||[];return true;
 }
@@ -2408,6 +2514,7 @@ async function renderTrips(){
   const l=trips.filter(t=>tripFilter==='da'?!t.invoice_id:!!t.invoice_id);
   if(!l.length){list.innerHTML=`<p style="font-size:.83rem;color:var(--ink-2);padding:8px 0">${tripFilter==='da'?'Nessuna trasferta da fatturare.':'Nessuna trasferta già inserita in un documento.'}</p>`;return;}
   list.innerHTML=l.map(t=>{
+    const att=tripSpese(t).filter(e=>e.allegato);
     let stato='';
     if(t.invoice_id){
       const d=docs.find(x=>x.id===t.invoice_id);
@@ -2425,12 +2532,14 @@ async function renderTrips(){
       <span class="di-tot">${fe(tripTotal(t))}</span>
       <span style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
         <button class="btn btn-sm" onclick="genTravelPDF('${t.id}')">PDF nota spese</button>
+        ${att.length?`<button class="btn btn-sm" onclick="toggleTripAtt('${t.id}')">📎 Allegati (${att.length})</button>`:''}
         ${t.invoice_id?stato:`<button class="btn btn-sm btn-primary" onclick="transferToDoc('${t.id}')">Aggiungi in documento</button>`}
-      </span></div>`;
+      </span>
+      ${att.length?`<div id="tr-att-${t.id}" style="display:none;width:100%;padding:6px 0 2px;font-size:.78rem">${att.map(e=>`<button class="btn btn-sm" style="margin:0 5px 5px 0" onclick="openTripAtt('${esc(e.allegato)}')">📎 ${esc(tripFmt(e.data))} · ${esc(tripVoce(e.voce))} · ${esc(e.fornitore)} · ${fe(e.importo)}</button>`).join('')}</div>`:''}</div>`;
   }).join('');
 }
 async function unlinkTrip(id){
-  if(!confirm('Scollegare la trasferta dal documento?\n\nFallo solo se hai già tolto la voce "Rimborso spese trasferta" dal documento (o se il preventivo non verrà fatturato): altrimenti la trasferta potrebbe essere inserita due volte.'))return;
+  if(!confirm('Scollegare la trasferta dal documento?\n\nFallo solo se hai già tolto le voci della trasferta dal documento (o se il preventivo non verrà fatturato): altrimenti la trasferta potrebbe essere inserita due volte.'))return;
   const{error}=await supabaseClient.rpc('travel_trip_unlink_invoice',{p_trip_id:id});
   if(error){alert('Errore: '+error.message);return;}
   renderTrips();
@@ -2449,7 +2558,7 @@ function openPrint(html){
 async function prtDoc(id,e){
   e&&e.stopPropagation();
   const d=docs.find(x=>x.id===id);if(!d)return;
-  const n=d.righe.reduce((s,r)=>s+r.qty*r.price,0),iv=n*(d.ivaRate||0)/100,tot=n+iv;
+  const T=docTotals(d.righe,d.ivaRate||0),n=T.imponibile,iv=T.imposta,tot=T.totale;
   const s=settings;
   const dicNuove=dicitureNuove(d.data); // diciture del commercialista per i documenti dal 01/01/2027
   // Firma emittente: scaricata dallo Storage privato e convertita in base64
@@ -2468,7 +2577,7 @@ async function prtDoc(id,e){
   const tipoColor=d.tipo==='proforma'?'#6A3A9E':d.tipo==='fattura'?'#2D6A4F':'#1A5FA8';
 
   const rh=d.righe.map(r=>`<tr>
-    <td class="tl">${r.qty} ${r.um} — ${r.desc}</td>
+    <td class="tl">${r.qty} ${r.um} — ${r.desc}${lineCat(r)==='rimborso_n1'?`<br><span style="font-size:7.5pt;color:#888">Spesa anticipata in nome e per conto del cliente — ${RIFNORM_N1}</span>`:''}</td>
     <td class="tr">${fe(r.price)}</td>
     <td class="tr">${fe(r.qty*r.price)}</td>
   </tr>`).join('');
@@ -2534,13 +2643,15 @@ ${logoHTML()}
 </table>
 <table style="margin-top:2mm">
   <tbody>
-    <tr class="tot"><td>Imponibile</td><td>${fe(n)}</td></tr>
+    <tr class="tot"><td>Imponibile</td><td>${fe(n)}</td></tr>${T.rimborsi?`
+    <tr class="tot"><td style="padding-left:6mm">di cui compensi</td><td>${fe(T.compensi)}</td></tr>
+    <tr class="tot"><td style="padding-left:6mm">di cui rimborsi spese${T.rimborsiN1?` (art. 15: ${fe(T.rimborsiN1)})`:''}</td><td>${fe(T.rimborsi)}</td></tr>`:''}
     <tr class="tot"><td>${d.ivaRate>0?`IVA ${d.ivaRate}%`:dicNuove?`IVA (non soggetta)`:`IVA (esente) <span style="font-size:7.5pt;color:#888;font-weight:400">${s.riferimentoNormativo||'Art. 1 cc. 54-89 L. 190/2014'}</span>`}</td><td>${fe(iv)}</td></tr>
     <tr class="grand"><td>Totale</td><td>${fe(tot)}</td></tr>
   </tbody>
 </table>
 ${dicNuove&&!(d.ivaRate>0)?`<div class="nb" style="margin-top:3mm;font-size:8pt;color:#666">${DIC_IVA}${['fattura','proforma'].includes(d.tipo)?'<br>'+DIC_RITENUTA:''}</div>`:''}
-${(d.ivaRate===0||!d.ivaRate)&&n>77.47&&d.tipo!=='preventivo'?`<div class="nb" style="margin-top:3mm;font-size:8pt;color:#666">${dicNuove?DIC_BOLLO:'Imposta di bollo di € 2,00 assolta in modo virtuale ai sensi del D.M. 17/06/2014 (a carico del prestatore).'}</div>`:''}
+${T.baseBollo>77.47&&d.tipo!=='preventivo'?`<div class="nb" style="margin-top:3mm;font-size:8pt;color:#666">${dicNuove?DIC_BOLLO:'Imposta di bollo di € 2,00 assolta in modo virtuale ai sensi del D.M. 17/06/2014 (a carico del prestatore).'}</div>`:''}
 ${d.note?`<div class="nb"><strong>Note:</strong> ${d.note}</div>`:''}
 ${s.iban?`<div class="nb" style="margin-top:3mm"><strong>Pagamento:</strong> Bonifico bancario — IBAN: ${s.iban}</div>`:''}
 ${refNote}${proformaNote}
@@ -2551,15 +2662,14 @@ ${s.footer?`<div class="ft">${s.footer}</div>`:''}
 function genTravelPDF(tripId){
   const t=trips.find(x=>x.id===tripId);if(!t)return;
   const s=settings,km=Number(t.km_andata)||0,kmTot=tripR2(km*(t.andata_ritorno?2:1)),tar=Number(t.tariffa_km)||0,rm=tripR2(t.rimborso_km);
-  const giorni=(t.travel_trip_days||[]).slice().sort((a,b)=>a.giorno.localeCompare(b.giorno));
-  const perVoce=TRIP_VOCI.map(([k,l])=>[l,tripR2(giorni.reduce((x,d)=>x+tripR2(d[k]),0))]);
+  const spese=tripSpese(t);
+  const perVoce=TRIP_VOCI.map(([k,l])=>[l,tripR2(spese.filter(e=>e.voce===k).reduce((x,e)=>x+e.importo,0))]);
   const tot=tripTotal(t);
   const sp=[[`🚗 Rimborso chilometrico (${String(kmTot).replace('.',',')} km${t.andata_ritorno?' A/R':''} × €${tar.toFixed(4).replace('.',',')}/km — Tab. ACI 2026)`,rm],...perVoce].filter(([,v])=>v>0);
   const rh=sp.map(([l,v])=>`<tr><td class="tl">${esc(l)}</td><td class="tr">${fe(v)}</td></tr>`).join('');
-  // dettaglio giornaliero: solo le colonne con almeno un importo
-  const voci=TRIP_VOCI.filter(([k])=>giorni.some(d=>tripR2(d[k])>0));
-  const gh=voci.length?`<div class="sec">Dettaglio giornaliero</div><table><thead><tr><td>Giorno</td>${voci.map(([,l])=>`<td style="text-align:right">${esc(l.replace(/^\S+\s/,''))}</td>`).join('')}<td style="text-align:right">Totale</td></tr></thead><tbody>${
-    giorni.map(d=>`<tr><td class="tl">${tripFmt(d.giorno)}</td>${voci.map(([k])=>`<td class="tr">${tripR2(d[k])>0?fe(d[k]):'—'}</td>`).join('')}<td class="tr">${fe(tripDayTotal(d))}</td></tr>`).join('')}</tbody></table>`:'';
+  // dettaglio: un documento di spesa per riga (N1 = intestato al cliente, art. 15)
+  const gh=spese.length?`<div class="sec">Documenti di spesa</div><table><thead><tr><td>Data</td><td>Voce</td><td>Fornitore</td><td>Tipo</td><td>N. documento</td><td style="text-align:right">Importo</td></tr></thead><tbody>${
+    spese.map(e=>`<tr><td class="tl">${tripFmt(e.data)}</td><td class="tl">${esc(tripVoce(e.voce))}${e.n1?' <span style="font-size:7.5pt;color:#888">(intestata al cliente, art. 15)</span>':''}</td><td class="tl">${esc(e.fornitore||'—')}${e.tratta?`<br><span style="font-size:7.5pt;color:#888">${esc(e.tratta)}</span>`:''}</td><td class="tl">${esc(TRIP_TIPI_DOC[e.tipo]||'—')}${e.allegato?' 📎':''}</td><td class="tl">${esc(e.numero||'—')}</td><td class="tr">${fe(e.importo)}</td></tr>`).join('')}</tbody></table>`:'';
   const ir=[[tripCompany(t),'Cliente'],[tripPeriodo(t),'Periodo'],[`${t.partenza} → ${t.destinazione}`,'Percorso'],[t.caselli,'Caselli'],[t.veicolo,'Veicolo'],[t.owner_nome,'Consulente'],[t.descrizione,'Attività']].filter(([v])=>v);
   const ih=ir.map(([v,k])=>`<tr><td class="ik">${k}</td><td class="iv">${esc(v)}</td></tr>`).join('');
   const addr=[s.ind,[s.cap,s.comune,s.prov?'('+s.prov.toUpperCase()+')':null].filter(Boolean).join(' ')].filter(Boolean).join(', ');
@@ -2614,6 +2724,8 @@ async function transferToDoc(tripId){
   if(t.invoice_id){alert('Questa trasferta è già inserita in un documento.');return;}
   const tot=tripTotal(t);
   if(tot<=0){alert('La trasferta non ha importi da inserire.');return;}
+  const senzaForn=tripSpese(t).filter(e=>!e.fornitore).length;
+  if(senzaForn&&!confirm(`${senzaForn} ${senzaForn===1?'spesa di questa trasferta è':'spese di questa trasferta sono'} senza fornitore (registrate con la vecchia griglia per giorni).\n\nLe righe in fattura non saranno analitiche: conviene completarle prima in GESPP (Trasferte → apri la trasferta → fornitore e numero).\n\nInserire lo stesso?`))return;
   transferTripId=tripId;
   // preventivi con un piano tranche (anche solo da fatturare), letti freschi
   const{data:qt,error:qtErr}=await supabaseClient.from('quote_tranches').select('preventivo_id');
@@ -2639,7 +2751,7 @@ function transferToExisting(id){
   if(d.clientId&&d.clientId!==t.company_id&&!confirm(`Il documento è intestato a "${d.cliente?.nome||'—'}", la trasferta è per "${tripCompany(t)}".\n\nAggiungere comunque?`))return;
   closeOv('transfer');
   editDoc(d.id);
-  rows.push({id:String(Date.now()),desc:tripLineDesc(t),qty:1,um:'forfait',price:tripTotal(t),travelTripId:t.id});
+  rows.push(...tripRows(t));
   pendingTravelTripId=t.id;
   renderRows();
   showMsg('Voce aggiunta: salva il documento per confermare.','ok');
@@ -2651,7 +2763,7 @@ function transferToNewDoc(){
   const c=clients.find(x=>x.id===t.company_id&&x.tipo==='azienda');
   if(c)useClient(c.id,'azienda');
   else document.getElementById('d-cnome').value=tripCompany(t);
-  rows=[{id:String(Date.now()),desc:tripLineDesc(t),qty:1,um:'forfait',price:tripTotal(t),travelTripId:t.id}];
+  rows=tripRows(t);
   pendingTravelTripId=t.id;
   renderRows();
   document.getElementById('form-title').textContent='Nuovo documento (spese trasferta)';
@@ -2694,6 +2806,8 @@ const DIC_BOLLO='Imposta di bollo assolta in modo virtuale ai sensi dell\'art. 1
 // <RiferimentoNormativo> ha un limite di 100 caratteri: DIC_IVA (106) non ci sta,
 // quindi qui va la forma breve e il testo completo va in <Causale>.
 const RIFNORM_BREVE='Art. 1, commi da 54 a 89, L. n. 190/2014 - Regime forfettario';
+// Spese anticipate in nome e per conto del cliente (Natura N1)
+const RIFNORM_N1='Escluse ex art. 15 D.P.R. n. 633/1972';
 function dicitureNuove(data){return (data||oggiLocale())>=DICITURE_DAL;}
 // Nell'XML l'apostrofo e il trattino tipografici di DIC_IVA (fuori dal Latin-1
 // ammesso da FatturaPA) li riporta alla forma semplice escXML.
@@ -2706,6 +2820,8 @@ async function genXML(id,e){
   // Con la numerazione atomica (Modulo 4) una fattura in bozza non ha ancora un
   // numero: generare l'XML richiede prima l'emissione (Salva & inviato/pagato).
   if(!d.num){alert('Questa fattura è ancora in bozza: emettila prima di generare l\'XML.');return;}
+  // Senza righe non ci sarebbe nessun DatiRiepilogo: SDI scarterebbe la fattura.
+  if(!(d.righe||[]).length){alert('La fattura non ha voci: impossibile generare l\'XML.');return;}
 
   const s=settings;
 
@@ -2753,10 +2869,9 @@ async function genXML(id,e){
   const annoFattura=(d.data||oggiLocale()).slice(0,4);
 
   // Aliquota IVA
+  // Aliquota del documento; la Natura (N2.2/N1) e l'aliquota effettiva sono per
+  // riga, decise dalla categoria (vedi LINE_CATS / docTotals).
   const aliquota=d.ivaRate||0;
-  const natura=aliquota===0?'N2.2':''; // N2.2 = regime forfettario; adatta se serve
-  const imponibile=d.righe.reduce((s,r)=>s+r.qty*r.price,0);
-  const imposta=imponibile*aliquota/100;
 
   // Recapito: il CodiceDestinatario ha priorità. La PEC si usa SOLO se non c'è un codice SDI valido di 7 caratteri.
   let codDestRaw=(d.cliente?.codDest||'').trim().replace(/\s/g,'').toUpperCase();
@@ -2791,20 +2906,19 @@ async function genXML(id,e){
   const cliComune=cut(d.cliente?.comune||(d.cliente?.ind||'').split(',')[1]||'',60);
   const cliProv=(d.cliente?.prov||'').trim().toUpperCase().slice(0,2);
 
-  // ── Calcolo importi con arrotondamento coerente riga per riga ──
-  const round2=n=>Math.round((n+Number.EPSILON)*100)/100;
-  let imponibileCalc=0;
-  const righeCalc=d.righe.map(r=>{
-    const prezzoTot=round2(r.qty*r.price);
-    imponibileCalc+=prezzoTot;
-    return{...r,prezzoTot};
-  });
-  const imponibileR=round2(imponibileCalc);
-  const impostaR=round2(imponibileR*aliquota/100);
-  const totaleR=round2(imponibileR+impostaR);
+  // ── Calcolo importi: arrotondamento riga per riga, un gruppo per coppia
+  // aliquota+Natura. Ogni gruppo diventa un <DatiRiepilogo> e il suo
+  // ImponibileImporto è la somma esatta dei PrezzoTotale delle sue righe
+  // (SDI scarta se un gruppo manca o se le somme non tornano).
+  const T=docTotals(d.righe,aliquota);
+  const righeCalc=T.linee;
+  const totaleR=T.totale;
+  // Bollo: importi senza IVA (N2.2 e N1) oltre 77,47 €
+  const bolloSi=T.baseBollo>77.47;
   // Diciture del commercialista in <Causale>: solo IVA 0 (forfettario) e data dal 01/01/2027
-  const bolloSi=aliquota===0&&imponibileR>77.47;
   const dicNuove=aliquota===0&&dicitureNuove(d.data);
+  const rifNormativo=natura=>natura==='N1'?RIFNORM_N1:
+    (dicNuove?RIFNORM_BREVE:(s.riferimentoNormativo||'Operazione in regime forfettario ex art. 1 cc. 54-89 L. 190/2014'));
 
   const xml=`<?xml version="1.0" encoding="UTF-8"?>
 <p:FatturaElettronica versione="FPR12"
@@ -2878,7 +2992,7 @@ async function genXML(id,e){
         <TipoDocumento>TD01</TipoDocumento>
         <Divisa>EUR</Divisa>
         <Data>${escXML(fmtDate(d.data))}</Data>
-        <Numero>${escXML(d.num)}</Numero>${(aliquota===0&&imponibileR>77.47)?`
+        <Numero>${escXML(d.num)}</Numero>${bolloSi?`
         <DatiBollo>
           <BolloVirtuale>SI</BolloVirtuale>
           <ImportoBollo>2.00</ImportoBollo>
@@ -2897,17 +3011,20 @@ ${righeCalc.map((r,i)=>`      <DettaglioLinee>
         <UnitaMisura>${escXML((r.um||'pz').slice(0,10))}</UnitaMisura>
         <PrezzoUnitario>${fmtAmt(r.price)}</PrezzoUnitario>
         <PrezzoTotale>${fmtAmt(r.prezzoTot)}</PrezzoTotale>
-        <AliquotaIVA>${fmtAmt(aliquota)}</AliquotaIVA>${aliquota===0?`
-        <Natura>${escXML(natura)}</Natura>`:''}
+        <AliquotaIVA>${fmtAmt(r.aliq)}</AliquotaIVA>${r.natura?`
+        <Natura>${escXML(r.natura)}</Natura>`:''}${LINE_CAT_MAP[r.cat].tipoDato?`
+        <AltriDatiGestionali>
+          <TipoDato>${LINE_CAT_MAP[r.cat].tipoDato}</TipoDato>
+        </AltriDatiGestionali>`:''}
       </DettaglioLinee>`).join('\n')}
-
+${T.gruppi.map(g=>`
       <DatiRiepilogo>
-        <AliquotaIVA>${fmtAmt(aliquota)}</AliquotaIVA>${aliquota===0?`
-        <Natura>${escXML(natura)}</Natura>`:''}
-        <ImponibileImporto>${fmtAmt(imponibileR)}</ImponibileImporto>
-        <Imposta>${fmtAmt(impostaR)}</Imposta>${aliquota===0?`
-        <RiferimentoNormativo>${escXML(cut(dicNuove?RIFNORM_BREVE:(s.riferimentoNormativo||'Operazione in regime forfettario ex art. 1 cc. 54-89 L. 190/2014'),100))}</RiferimentoNormativo>`:''}
-      </DatiRiepilogo>
+        <AliquotaIVA>${fmtAmt(g.aliq)}</AliquotaIVA>${g.natura?`
+        <Natura>${escXML(g.natura)}</Natura>`:''}
+        <ImponibileImporto>${fmtAmt(g.imponibile)}</ImponibileImporto>
+        <Imposta>${fmtAmt(g.imposta)}</Imposta>${g.natura?`
+        <RiferimentoNormativo>${escXML(cut(rifNormativo(g.natura),100))}</RiferimentoNormativo>`:''}
+      </DatiRiepilogo>`).join('')}
     </DatiBeniServizi>
 
     <DatiPagamento>
@@ -2970,15 +3087,18 @@ function fe(v){return'€ '+Number(v).toLocaleString('it-IT',{minimumFractionDig
 function renderFinanze(){
   const anno=parseInt(settings.anno||new Date().getFullYear());
   const fatture=docs.filter(d=>d.tipo==='fattura'&&!d.archiviato&&(d.data||'').startsWith(anno));
-  const fatturato=fatture.reduce((s,d)=>s+d.totale,0);
+  // Soglia forfettario: solo i compensi (compenso + chilometrico), non i rimborsi spese
+  // Compensi e rimborsi si leggono dalle voci (mai per differenza dal totale, che contiene l'IVA)
+  const compensi=fatture.reduce((s,d)=>s+docCompensi(d),0);
+  const rimborsi=fatture.reduce((s,d)=>s+docTotals(d.righe,d.ivaRate).rimborsi,0);
   const LIMITE=85000;
-  const pct=Math.min(100,fatturato/LIMITE*100);
+  const pct=Math.min(100,compensi/LIMITE*100);
   const barColor=pct>=90?'var(--red)':pct>=70?'var(--amber)':'var(--green)';
-  document.getElementById('forf-label').textContent=`${fe(fatturato)} fatturati nel ${anno}`;
+  document.getElementById('forf-label').textContent=`${fe(compensi)} di compensi nel ${anno}`+(rimborsi>0.005?` (+ ${fe(rimborsi)} di rimborsi spese, esclusi)`:'');
   document.getElementById('forf-bar').style.width=pct.toFixed(1)+'%';
   document.getElementById('forf-bar').style.background=barColor;
   document.getElementById('forf-pct').textContent=pct.toFixed(1)+'%';
-  document.getElementById('forf-resta').textContent=`Residuo: ${fe(Math.max(0,LIMITE-fatturato))}`;
+  document.getElementById('forf-resta').textContent=`Residuo: ${fe(Math.max(0,LIMITE-compensi))}`;
 
   // Previsione fiscale
   const irpef=settings.irpef??15;
@@ -2987,13 +3107,14 @@ function renderFinanze(){
   const acconto=settings.acconto||0;
   const hasSettings=(irpef>0&&inps>0&&coeff>0);
   document.getElementById('forf-warning').style.display=hasSettings?'none':'block';
-  const imponibile=fatturato*(coeff/100);
+  // Base imponibile: solo i compensi; i rimborsi spese (N2.2 analitici e N1) non sono tassati
+  const imponibile=compensi*(coeff/100);
   const irpefAmt=imponibile*(irpef/100);
   const inpsAmt=imponibile*(inps/100);
   const totTasse=irpefAmt+inpsAmt;
   const saldo=Math.max(0,totTasse-acconto);
   document.getElementById('f-imponibile').textContent=fe(imponibile);
-  document.getElementById('f-imponibile-sub').textContent=`Fatturato × ${coeff}% (coeff. redditività)`;
+  document.getElementById('f-imponibile-sub').textContent=`Compensi × ${coeff}% (coeff. redditività)`;
   document.getElementById('f-irpef').textContent=fe(irpefAmt);
   document.getElementById('f-irpef-sub').textContent=`Aliquota ${irpef}%`;
   document.getElementById('f-inps').textContent=fe(inpsAmt);
@@ -3115,7 +3236,8 @@ function creaNotaCredito(id,e){
   document.getElementById('d-cprov').value=d.cliente?.prov||'';
   document.getElementById('d-ccoddest').value=d.cliente?.codDest||'';document.getElementById('d-cpec').value=d.cliente?.pecSdi||'';
   document.getElementById('iva-r').value=d.ivaRate??22;
-  rows=(d.righe||[]).map(r=>({...r,id:String(Date.now()+Math.random()),price:-Math.abs(r.price)}));
+  // La nota di credito non porta con sé il legame alla trasferta (resta sulla fattura)
+  rows=(d.righe||[]).map(r=>({...r,id:String(Date.now()+Math.random()),price:-Math.abs(r.price),travelTripId:undefined}));
   renderRows();
   pendingPrevRef=d.num;
   editClientRef=(d.clientId&&d.clientTipo)?{id:d.clientId,tipo:d.clientTipo}:null;

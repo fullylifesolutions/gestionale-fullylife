@@ -248,5 +248,22 @@ car.) supera il limite di 100; il campo Impostazioni "Riferimento normativo"
 vale solo per i documenti fino al 31/12/2026. `escXML` riporta i caratteri
 tipografici al Latin-1 e non codifica più `'`/`"` (si usa solo nel testo degli
 elementi, mai negli attributi). Le date di default usano `oggiLocale()`, mai
-`toISOString()` (UTC: a Capodanno darebbe il 31/12). Prossimo passo previsto:
-più Nature IVA per riga (N2.2/N1) con un DatiRiepilogo per Natura.
+`toISOString()` (UTC: a Capodanno darebbe il 31/12).
+
+**Più Nature IVA per riga (dicembre 2026, indicazioni del commercialista).**
+Ogni riga ha `invoice_lines.categoria` (`LINE_CATS`): `compenso` e
+`chilometrico` (rimborso km ACI, unità "Rimb. Km") sono compensi N2.2;
+`rimborso_n22` sono rimborsi spese analitici N2.2 con
+`<AltriDatiGestionali><TipoDato>RISPAN</TipoDato>` (così SdI/AdE non li
+contano nei compensi né nel limite degli 85.000 €); `rimborso_n1` sono spese
+anticipate art. 15 (documento intestato al cliente), N1 senza RISPAN, con
+RiferimentoNormativo `RIFNORM_N1`. Unità "Spesa" per le righe di rimborso.
+`TipoCessionePrestazione` resta vuoto: AC è per le prestazioni accessorie
+(art. 12), il validatore FeX lo suggerisce ma il commercialista ha detto no.
+Tutti i totali passano da `docTotals()` (un DatiRiepilogo per aliquota+Natura,
+`baseBollo` = somma delle righe senza IVA, N1 comprese). Soglia forfettario e
+previsione tasse in dashboard/finanze contano solo i compensi.
+`invoice_lines.travel_trip_id` lega le righe alla trasferta d'origine (la nota
+di credito non lo copia). Le righe delle trasferte (`tripRows`) leggono
+`travel_trip_expenses` di GESPP: una riga per spesa con fornitore, tratta
+(pedaggi), numero, data; i pedaggi senza numero dicono "transito del".
