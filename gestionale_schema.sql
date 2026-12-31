@@ -936,3 +936,46 @@ select column_name, data_type, column_default
 from information_schema.columns
 where table_schema='public' and table_name='invoice_lines'
   and column_name in ('categoria','travel_trip_id');
+
+-- ============================================================================
+-- SCADENZE FISCALI (gestionale) — dicembre 2026
+-- Saldi e acconti di imposta sostitutiva e INPS da versare nell'anno, con gli
+-- importi indicati dal commercialista. Una riga per versamento, per emittente.
+--   anno      = anno in cui si VERSA (es. giugno 2027: saldo 2026 + 1° acconto 2027)
+--   tipo      = saldo (dell'anno precedente) | acconto (dell'anno stesso) | altro
+--   tributo   = imposta | inps | altro
+--   pagato_il = data del versamento (vuota = da pagare)
+-- Finanze: "Acconti già versati" = somma degli ACCONTI pagati dell'anno (i
+-- saldi riguardano l'anno prima e non riducono la previsione dell'anno).
+-- Stessa regola di accesso di invoices: can_use_emitter(emitter_id).
+-- Rilanciabile: non cancella righe esistenti.
+-- ============================================================================
+create table if not exists public.tax_deadlines (
+    id          uuid primary key default gen_random_uuid(),
+    emitter_id  uuid not null references public.emitter_settings(id) on delete cascade,
+    anno        int  not null check (anno between 2000 and 2100),
+    scadenza    date not null,
+    tipo        text not null default 'acconto' check (tipo in ('saldo','acconto','altro')),
+    tributo     text not null default 'imposta' check (tributo in ('imposta','inps','altro')),
+    descrizione text not null default '',
+    importo     numeric(12,2) not null default 0 check (importo >= 0),
+    pagato_il   date,
+    created_at  timestamptz not null default now()
+);
+create index if not exists idx_tax_deadlines_emitter_anno on public.tax_deadlines(emitter_id, anno);
+
+alter table public.tax_deadlines enable row level security;
+
+drop policy if exists tax_deadlines_all on public.tax_deadlines;
+create policy tax_deadlines_all on public.tax_deadlines
+    for all using (public.can_use_emitter(emitter_id))
+    with check (public.can_use_emitter(emitter_id));
+
+grant select, insert, update, delete on public.tax_deadlines to authenticated;
+
+-- Verifica: tabella 1, policy 1
+select 'tabella' as cosa, count(*)::text as n from information_schema.tables
+ where table_schema='public' and table_name='tax_deadlines'
+union all
+select 'policy', count(*)::text from pg_policies
+ where schemaname='public' and tablename='tax_deadlines';

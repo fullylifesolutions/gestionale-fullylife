@@ -275,4 +275,24 @@ rimborsi secondo la voce stornata. Sintesi dell'anno precedente
 (`sintesiAnno`) e confronto anno/anno precedente (`renderConfronto`: a pari
 data con `finoConfronto`, mese per mese con grafico, per cliente) si basano
 sulla stessa funzione: chi cambia cosa conta come fatturato lo cambia lì.
-Le note di credito NON hanno ancora l'XML (TD04): `genXML` accetta solo fatture.
+Il confronto è chiuso di default (stato in localStorage `fl_confronto_aperto`).
+
+**Note di credito XML (TD04).** `genXML` gestisce fatture (TD01) e note di
+credito (TD04): per le NC importi POSITIVI (`Math.abs` sulle voci, negative nel
+gestionale), fattura stornata in `DatiFattureCollegate` da `prev_ref`, niente
+DatiPagamento, bollo virtuale come per le fatture (da confermare col
+commercialista). Il riferimento si sceglie nel form col campo "Fattura
+stornata" (`updNcRef`/`ncRefChange`/`fillNcFromFattura`) o nasce dal pulsante
+"Nota credito" sulla fattura.
+
+**Nome file XML univoco (dal dicembre 2026).** `IT<PIVA>_<progressivo>`:
+fatture `AA` + numero a 3 cifre (27001), note di credito `N` + `AA` + numero a
+2 cifre (N2701). Prima era il solo numero (00001), che si ripeteva ogni anno:
+SDI scarta i nomi file già inviati (00002). Non tornare al vecchio schema.
+
+**Scadenze fiscali (`tax_deadlines`, per emittente, `can_use_emitter`).** In
+Finanze: versamenti dell'anno (saldo anno precedente / acconto / altro, di
+imposta o INPS) con importo del commercialista e data di pagamento. Gli
+ACCONTI pagati dell'anno sono gli "acconti versati" della previsione fiscale;
+il campo manuale `settings.acconto` vale solo se non ce ne sono. Dashboard:
+avviso per versamenti non pagati entro 15 giorni o scaduti.

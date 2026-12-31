@@ -321,7 +321,7 @@ textarea{resize:vertical;min-height:58px}
           <span id="f-totale" style="font-weight:600">€ 0</span>
         </div>
         <div style="display:flex;justify-content:space-between;font-size:.82rem;color:var(--ink-2);margin-bottom:4px">
-          <span>Acconti già versati</span>
+          <span id="f-acconto-lbl">Acconti già versati</span>
           <span id="f-acconto">€ 0</span>
         </div>
         <div style="height:1px;background:var(--border);margin:8px 0"></div>
@@ -334,6 +334,12 @@ textarea{resize:vertical;min-height:58px}
     </div>
   </div>
 
+  <!-- Scadenze fiscali (riempita da renderScadenzeFiscali) -->
+  <div class="card" id="f-scad-card">
+    <div class="card-head"><div class="hl"><div class="ci">📅</div><div><h3 id="f-scad-title">Scadenze fiscali</h3><p>Saldi e acconti di imposta e INPS con gli importi indicati dal commercialista</p></div></div></div>
+    <div class="card-body" id="f-scad-body"></div>
+  </div>
+
   <!-- Sintesi anno precedente (riempita da renderFinanze) -->
   <div class="card" id="f-prev-card" style="display:none">
     <div class="card-head"><div class="hl"><div class="ci">🗂️</div><div><h3 id="f-prev-title">Sintesi anno precedente</h3><p>Fatture definitive dell'anno; imposte stimate con le aliquote attuali</p></div></div></div>
@@ -342,8 +348,9 @@ textarea{resize:vertical;min-height:58px}
 
   <!-- Confronto con l'anno precedente (riempito da renderFinanze) -->
   <div class="card" id="f-cmp-card" style="display:none">
-    <div class="card-head"><div class="hl"><div class="ci">📈</div><div><h3 id="f-cmp-title">Confronto con l'anno precedente</h3><p>Compensi (esclusi rimborsi spese), al netto delle note di credito</p></div></div></div>
-    <div class="card-body" id="f-cmp-body"></div>
+    <div class="card-head" onclick="toggleConfronto()" style="cursor:pointer" title="Apri / chiudi"><div class="hl"><div class="ci">📈</div><div><h3 id="f-cmp-title">Confronto con l'anno precedente</h3><p id="f-cmp-sub">Compensi (esclusi rimborsi spese), al netto delle note di credito</p></div></div>
+      <span id="f-cmp-toggle" style="font-size:.8rem;color:var(--ink-2);white-space:nowrap">▸ Apri</span></div>
+    <div class="card-body" id="f-cmp-body" style="display:none"></div>
   </div>
 
   <!-- Registro incassi -->
@@ -409,10 +416,15 @@ textarea{resize:vertical;min-height:58px}
     <div class="card-head"><div class="hl"><div class="ci">🗂️</div><div><h3>Intestazione</h3></div></div></div>
     <div class="card-body">
       <div class="grid4" style="margin-bottom:11px">
-        <div class="field"><label>Tipo</label><select id="d-tipo"><option value="preventivo">Preventivo</option><option value="fattura">Fattura</option><option value="proforma">Proforma</option><option value="nota_credito">Nota di credito</option></select></div>
+        <div class="field"><label>Tipo</label><select id="d-tipo" onchange="updNcRef()"><option value="preventivo">Preventivo</option><option value="fattura">Fattura</option><option value="proforma">Proforma</option><option value="nota_credito">Nota di credito</option></select></div>
         <div class="field"><label>Numero</label><input type="text" id="d-num" readonly style="background:var(--border);cursor:not-allowed"></div>
         <div class="field"><label>Data</label><input type="date" id="d-data"></div>
         <div class="field"><label>Scadenza</label><input type="date" id="d-scad"></div>
+      </div>
+      <div class="field" id="nc-ref-row" style="display:none;margin-bottom:11px">
+        <label>Fattura stornata *</label>
+        <select id="d-ncref" onchange="ncRefChange()"></select>
+        <div id="nc-ref-hint" style="font-size:.72rem;color:var(--ink-2);margin-top:3px">Scegliendo la fattura si riprendono cliente e righe, con importi negativi. Per uno storno parziale modifica o togli le righe.</div>
       </div>
       <div class="sep"></div>
       <p style="font-size:.69rem;font-weight:600;color:var(--ink-2);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Cliente</p>
@@ -715,7 +727,7 @@ textarea{resize:vertical;min-height:58px}
           <input type="text" id="s-ateco" placeholder="Es. 85.59.20">
         </div>
         <div class="field">
-          <label>Acconto tasse già versato quest'anno €</label>
+          <label>Acconto tasse già versato quest'anno € <span style="font-weight:400;color:var(--ink-3)">(solo se non usi le Scadenze fiscali in Finanze)</span></label>
           <input type="number" id="s-acconto" placeholder="0" min="0" step="0.01">
         </div>
       </div>
@@ -1035,6 +1047,10 @@ let trancheProformaMap={};
 // Serve alla dashboard per mostrare dei preventivi a tranche solo il residuo
 // (le tranche in proforma sono già contate in "Da incassare").
 let trancheFatturatoMap={};
+// Scadenze fiscali (tax_deadlines) dell'emittente corrente, tutti gli anni
+let taxDeadlines=[];
+// Righe in modifica nel riquadro Scadenze di Finanze (null = non in modifica)
+let scadEdit=null;
 let npLogoB64=null,npLogoMime=null,npColor=0;
 
 function pk(k){return`mp_${curId}_${k}`;}
@@ -1163,6 +1179,7 @@ async function loadDocs(){
   docs=(data||[]).map(fromDbInvoice);
   await loadTrancheProformaLinks();
   await loadTrancheFatturato();
+  await loadTaxDeadlines();
   renderDash();renderDocList();
 }
 // Popola trancheProformaMap. Interroga TUTTE le righe con proforma_id valorizzato,
@@ -1174,6 +1191,11 @@ async function loadTrancheProformaLinks(){
   if(error){trancheProformaMap={};return;} // difesa: un errore qui non deve bloccare il caricamento documenti
   trancheProformaMap={};
   (data||[]).forEach(r=>{trancheProformaMap[r.proforma_id]=r.preventivo_id;});
+}
+async function loadTaxDeadlines(){
+  const{data,error}=await supabaseClient.from('tax_deadlines').select('*').eq('emitter_id',curId).order('scadenza');
+  taxDeadlines=error?[]:(data||[]); // difesa: senza tabella (SQL non ancora applicato) si va avanti
+  scadEdit=null;
 }
 async function loadTrancheFatturato(){
   const{data,error}=await supabaseClient.from('quote_tranches').select('preventivo_id,importo_imponibile').in('stato',['proforma','fatturata']);
@@ -1542,6 +1564,7 @@ function renderDash(){
   const oldBar=document.getElementById('dash-forf-bar');if(oldBar)oldBar.remove();
   const oldAlert=document.getElementById('dash-scad-alert');if(oldAlert)oldAlert.remove();
   const oldPrev=document.getElementById('dash-prev-year');if(oldPrev)oldPrev.remove();
+  const oldTax=document.getElementById('dash-tax-alert');if(oldTax)oldTax.remove();
 
   const barDiv=document.createElement('div');
   barDiv.id='dash-forf-bar';
@@ -1562,6 +1585,22 @@ function renderDash(){
     barDiv.insertAdjacentElement('afterend', alertDiv);
   }
 
+  // Scadenze fiscali non pagate entro 15 giorni (o già scadute)
+  const tra15=new Date(oggi);tra15.setDate(tra15.getDate()+15);
+  const lim15=tra15.getFullYear()+'-'+String(tra15.getMonth()+1).padStart(2,'0')+'-'+String(tra15.getDate()).padStart(2,'0');
+  const taxDue=taxDeadlines.filter(x=>!x.pagato_il&&x.scadenza<=lim15);
+  if(taxDue.length){
+    const taxDiv=document.createElement('div');
+    taxDiv.id='dash-tax-alert';
+    taxDiv.style.cssText='background:var(--red-l);border-left:3px solid var(--red);border-radius:0 var(--r8) var(--r8) 0;padding:10px 14px;margin-bottom:16px;font-size:.83rem;cursor:pointer';
+    taxDiv.onclick=function(){goTo('finanze');};
+    const prima=taxDue.reduce((m,x)=>x.scadenza<m?x.scadenza:m,taxDue[0].scadenza);
+    taxDiv.innerHTML='📅 <strong>Scadenze fiscali</strong>: '+taxDue.length+' versament'+(taxDue.length>1?'i':'o')+' da pagare per '+
+      fe(taxDue.reduce((t,x)=>t+Number(x.importo||0),0))+(prima<oggiLocale()?' — <strong>già scadut'+(taxDue.length>1?'i':'o')+'</strong>':' — entro il '+fmtDateIT(prima))+
+      '. <span style="color:var(--red);font-weight:600">Vedi Finanze →</span>';
+    (document.getElementById('dash-scad-alert')||barDiv).insertAdjacentElement('afterend', taxDiv);
+  }
+
   // Sintesi anno precedente (solo se ci sono fatture)
   const P=sintesiAnno(anno-1);
   if(P.n){
@@ -1579,7 +1618,7 @@ function renderDash(){
       (Math.abs(P.rimborsi)>0.005?' · rimborsi '+fe(P.rimborsi):'')+' · imposta + INPS stimate '+fe(P.imposta+P.inps)+
       '<div style="margin-top:5px"><strong style="color:var(--ink)">A pari data</strong> ('+periodo+') · compensi '+anno+' '+fe(C.compensi)+
       ' contro '+fe(Cp.compensi)+' nel '+(anno-1)+' · '+fmtVar(C.compensi,Cp.compensi)+'</div>';
-    (document.getElementById('dash-scad-alert')||barDiv).insertAdjacentElement('afterend', prevDiv);
+    (document.getElementById('dash-tax-alert')||document.getElementById('dash-scad-alert')||barDiv).insertAdjacentElement('afterend', prevDiv);
   }
 
   const rec=docs.filter(d=>!d.archiviato).slice(0,5);
@@ -1611,7 +1650,7 @@ function diHTML(d){
     </div>`;
   }
 
-  const xmlBtn=d.tipo==='fattura'?`<button class="btn btn-sm" style="color:var(--amber);border-color:#F0C070" onclick="genXML('${d.id}',event)" title="XML FatturaPA">XML</button>`:'';
+  const xmlBtn=(d.tipo==='fattura'||d.tipo==='nota_credito')?`<button class="btn btn-sm" style="color:var(--amber);border-color:#F0C070" onclick="genXML('${d.id}',event)" title="XML FatturaPA">XML</button>`:'';
   // Proforma nata da un piano tranche (quote_tranches.proforma_id): il bottone
   // generico sotto genererebbe una fattura scollegata dal piano, potenzialmente
   // duplicata se quella tranche viene poi fatturata anche da lì. Redirect,
@@ -1630,7 +1669,7 @@ function diHTML(d){
   const sollecitoBtn=d.tipo==='proforma'&&d.status!=='pagato'
     ?`<button class="btn btn-sm" style="color:var(--amber)" onclick="openSollecito('${d.id}',event)">Sollecito</button>`:'';
   const ncBtn=d.tipo==='fattura'
-    ?`<button class="btn btn-sm" style="color:var(--ink-2)" onclick="creaNotaCredito('${d.id}',event)" title="Crea nota di credito">NC</button>`:'';
+    ?`<button class="btn btn-sm" style="color:var(--ink-2)" onclick="creaNotaCredito('${d.id}',event)" title="Crea una nota di credito a storno di questa fattura">Nota credito</button>`:'';
   return`<div class="doc-item" onclick="editDoc('${d.id}')">
     <span class="di-num">${d.num}${ref}</span>
     <span class="di-cli">${d.cliente?.nome||'—'}</span>
@@ -1703,6 +1742,7 @@ function resetDoc(){
   editId=null;editNumero=null;editPrevRef=null;editClientRef=null;pendingPrevRef=null;rows=[];
   document.getElementById('form-title').textContent='Nuovo documento';
   document.getElementById('d-tipo').value='preventivo';
+  document.getElementById('nc-ref-row').style.display='none';
   document.getElementById('d-num').value='Assegnato all\'emissione';
   document.getElementById('d-data').value=oggiLocale();
   ['d-scad','d-cnome','d-cpiva','d-cemail','d-cind','d-ccap','d-ccomune','d-cprov','d-ccoddest','d-cpec','d-note'].forEach(id=>document.getElementById(id).value='');
@@ -1796,6 +1836,19 @@ function compensiPerCliente(anno){
 // (dataviz): anno corrente = accent, anno precedente = ocra #C9822B.
 const CMP_COL_CUR='#1A5FA8', CMP_COL_PREV='#C9822B';
 const MESI_BREVI=['Gen','Feb','Mar','Apr','Mag','Giu','Lug','Ago','Set','Ott','Nov','Dic'];
+// Il riquadro è chiuso di default (è lungo e non si guarda ogni giorno); lo
+// stato aperto/chiuso resta memorizzato nel browser.
+function confrontoAperto(){try{return localStorage.getItem('fl_confronto_aperto')==='1';}catch(e){return false;}}
+function toggleConfronto(){
+  const ap=!confrontoAperto();
+  try{localStorage.setItem('fl_confronto_aperto',ap?'1':'0');}catch(e){}
+  applyConfrontoAperto();
+}
+function applyConfrontoAperto(){
+  const ap=confrontoAperto();
+  document.getElementById('f-cmp-body').style.display=ap?'':'none';
+  document.getElementById('f-cmp-toggle').textContent=ap?'▾ Chiudi':'▸ Apri';
+}
 function renderConfronto(anno){
   const card=document.getElementById('f-cmp-card');
   const prev=anno-1;
@@ -1804,6 +1857,8 @@ function renderConfronto(anno){
   document.getElementById('f-cmp-title').textContent=`Confronto ${anno} / ${prev}`;
   const fino=finoConfronto(anno), C=sintesiAnno(anno,fino), Cp=sintesiAnno(prev,fino);
   const periodo=fino==='12-31'?'Anno intero':`Dal 1/1 al ${parseInt(fino.slice(3),10)}/${parseInt(fino.slice(0,2),10)}`;
+  document.getElementById('f-cmp-sub').innerHTML=`Compensi a pari data (${periodo.toLowerCase()}): ${fe(C.compensi)} contro ${fe(Cp.compensi)} · ${fmtVar(C.compensi,Cp.compensi)} — mese per mese e per cliente`;
+  applyConfrontoAperto();
   const mc=compensiPerMese(anno), mp=compensiPerMese(prev);
   // mesi futuri dell'anno in corso: niente barra né valore
   const ultimoMese=fino==='12-31'?11:parseInt(fino.slice(0,2),10)-1;
@@ -1846,6 +1901,88 @@ function renderConfronto(anno){
       <thead><tr><th ${th.replace('right','left')}>Cliente</th><th ${th}>${anno}</th><th ${th}>${prev}</th><th ${th}>Var.</th></tr></thead>
       <tbody>${righeCli}</tbody></table></div>`:'<p style="font-size:.8rem;color:var(--ink-2)">Nessun compenso.</p>'}
     <p style="font-size:.72rem;color:var(--ink-3);margin-top:10px">Anni interi per cliente; per l'anno in corso il confronto equo è quello a pari data in alto.</p>`;
+}
+// ── Scadenze fiscali ──
+const SCAD_TIPI=[['saldo','Saldo anno prec.'],['acconto','Acconto'],['altro','Altro']];
+const SCAD_TRIBUTI=[['imposta','Imposta sostitutiva'],['inps','INPS'],['altro','Altro']];
+function scadRows(anno){return scadEdit||taxDeadlines.filter(x=>x.anno===anno).map(x=>({...x}));}
+function renderScadenzeFiscali(anno){
+  document.getElementById('f-scad-title').textContent='Scadenze fiscali '+anno;
+  const rows=scadRows(anno), ed=!!scadEdit;
+  const cell='padding:4px;border-bottom:1px solid var(--border);vertical-align:middle;';
+  const inp='margin:0;padding:5px 7px;font-size:.8rem;width:100%;';
+  const oggi=oggiLocale();
+  const opt=(list,v)=>list.map(([k,l])=>`<option value="${k}"${v===k?' selected':''}>${l}</option>`).join('');
+  const tot=rows.reduce((t,x)=>t+Number(x.importo||0),0), pag=rows.filter(x=>x.pagato_il).reduce((t,x)=>t+Number(x.importo||0),0);
+  const lbl=(list,k)=>(list.find(([x])=>x===k)||[k,k])[1];
+  let html='';
+  if(!rows.length&&!ed){
+    html=`<p style="font-size:.82rem;color:var(--ink-2);margin-bottom:10px">Nessuna scadenza per il ${anno}. Inserisci i versamenti con gli importi che ti indica il commercialista.</p>`;
+  }else if(!ed){
+    html=`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.8rem"><thead><tr>${['Scadenza','Tributo','Tipo','Descrizione','Importo','Stato'].map((h,i)=>`<th style="${cell}text-align:${i===4?'right':'left'};font-weight:500;color:var(--ink-2)">${h}</th>`).join('')}</tr></thead><tbody>${
+      rows.map(x=>{
+        const scaduta=!x.pagato_il&&x.scadenza<oggi;
+        const stato=x.pagato_il?`<span class="badge bpg">pagato il ${fmtDateIT(x.pagato_il)}</span>`:`<span class="badge ${scaduta?'bb':'bi'}" style="${scaduta?'color:var(--red)':''}">${scaduta?'scaduta':'da pagare'}</span>`;
+        return `<tr><td style="${cell}">${fmtDateIT(x.scadenza)}</td><td style="${cell}">${lbl(SCAD_TRIBUTI,x.tributo)}</td><td style="${cell}">${lbl(SCAD_TIPI,x.tipo)}</td><td style="${cell}">${esc(x.descrizione||'')}</td><td style="${cell}text-align:right">${fe(x.importo||0)}</td><td style="${cell}">${stato}</td></tr>`;
+      }).join('')}</tbody></table></div>`;
+  }else{
+    html=`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.8rem"><thead><tr>${['Scadenza *','Tributo','Tipo','Descrizione','Importo €','Pagato il',''].map(h=>`<th style="${cell}text-align:left;font-weight:500;color:var(--ink-2);white-space:nowrap">${h}</th>`).join('')}</tr></thead><tbody>${
+      rows.map((x,i)=>`<tr>
+        <td style="${cell}min-width:130px"><input type="date" data-si="${i}" data-sf="scadenza" value="${x.scadenza||''}" style="${inp}"></td>
+        <td style="${cell}min-width:140px"><select data-si="${i}" data-sf="tributo" style="${inp}">${opt(SCAD_TRIBUTI,x.tributo)}</select></td>
+        <td style="${cell}min-width:130px"><select data-si="${i}" data-sf="tipo" style="${inp}">${opt(SCAD_TIPI,x.tipo)}</select></td>
+        <td style="${cell}min-width:200px"><input type="text" data-si="${i}" data-sf="descrizione" value="${esc(x.descrizione||'')}" style="${inp}"></td>
+        <td style="${cell}min-width:90px"><input type="number" min="0" step="0.01" data-si="${i}" data-sf="importo" value="${Number(x.importo)>0?Number(x.importo):''}" style="${inp}"></td>
+        <td style="${cell}min-width:130px"><input type="date" data-si="${i}" data-sf="pagato_il" value="${x.pagato_il||''}" style="${inp}" title="Data del versamento: vuota = da pagare"></td>
+        <td style="${cell}"><button class="btn btn-sm" onclick="scadDel(${i})" title="Togli">✕</button></td></tr>`).join('')}</tbody></table></div>`;
+  }
+  const sintesi=rows.length?`<div style="display:flex;gap:18px;flex-wrap:wrap;font-size:.8rem;color:var(--ink-2);margin:10px 0">
+      <span>Totale <strong style="color:var(--ink)">${fe(tot)}</strong></span><span>Pagati <strong style="color:var(--green)">${fe(pag)}</strong></span><span>Da pagare <strong style="color:${tot-pag>0.005?'var(--red)':'var(--ink)'}">${fe(tot-pag)}</strong></span></div>`:'';
+  const btn=ed
+    ?`<button class="btn btn-sm" onclick="scadAdd()">+ Aggiungi versamento</button>${!rows.length?` <button class="btn btn-sm" onclick="scadModello(${anno})">Inserisci scadenze tipo</button>`:''} <button class="btn btn-sm btn-primary" onclick="scadSave(${anno})">Salva</button> <button class="btn btn-sm" onclick="scadCancel()">Annulla</button>`
+    :`<button class="btn btn-sm" onclick="scadStart(${anno})">${rows.length?'Modifica':'Inserisci scadenze'}</button>`;
+  document.getElementById('f-scad-body').innerHTML=html+sintesi+`<div style="display:flex;gap:6px;flex-wrap:wrap">${btn}</div>`+
+    `<p style="font-size:.72rem;color:var(--ink-3);margin-top:10px">Gli <strong>acconti</strong> pagati dell'anno riducono il saldo residuo della previsione qui sopra; i <strong>saldi</strong> riguardano l'anno precedente. Le date sono quelle ordinarie: verifica proroghe e rateizzazioni col commercialista.</p>`;
+  if(ed)document.querySelectorAll('#f-scad-body [data-sf]').forEach(el=>{
+    el.addEventListener(el.tagName==='SELECT'?'change':'input',()=>{
+      const x=scadEdit[+el.dataset.si];if(!x)return;
+      const f=el.dataset.sf;
+      x[f]=f==='importo'?(parseFloat(el.value)>0?Math.round(parseFloat(el.value)*100)/100:0):(f==='pagato_il'?(el.value||null):el.value);
+    });
+  });
+}
+function scadStart(anno){scadEdit=taxDeadlines.filter(x=>x.anno===anno).map(x=>({...x}));scadEdit.anno=anno;renderScadenzeFiscali(anno);}
+function scadCancel(){const a=scadEdit&&scadEdit.anno;scadEdit=null;renderScadenzeFiscali(a||parseInt(settings.anno||new Date().getFullYear()));}
+function scadAdd(){scadEdit.push({anno:scadEdit.anno,scadenza:'',tributo:'imposta',tipo:'acconto',descrizione:'',importo:0,pagato_il:null});renderScadenzeFiscali(scadEdit.anno);}
+function scadDel(i){scadEdit.splice(i,1);renderScadenzeFiscali(scadEdit.anno);}
+// Calendario ordinario del forfettario: importi da completare con quelli del commercialista
+function scadModello(anno){
+  const r=(m,tributo,tipo,descrizione)=>({anno,scadenza:anno+m,tributo,tipo,descrizione,importo:0,pagato_il:null});
+  scadEdit.push(
+    r('-06-30','imposta','saldo',`Saldo imposta sostitutiva ${anno-1}`),
+    r('-06-30','imposta','acconto',`1° acconto imposta sostitutiva ${anno}`),
+    r('-06-30','inps','saldo',`Saldo INPS ${anno-1}`),
+    r('-06-30','inps','acconto',`1° acconto INPS ${anno}`),
+    r('-11-30','imposta','acconto',`2° acconto imposta sostitutiva ${anno}`),
+    r('-11-30','inps','acconto',`2° acconto INPS ${anno}`));
+  renderScadenzeFiscali(anno);
+}
+async function scadSave(anno){
+  const rows=scadEdit;
+  const senza=rows.findIndex(x=>!x.scadenza);
+  if(senza>=0){alert(`Riga ${senza+1}: manca la data di scadenza.`);return;}
+  const fuori=rows.findIndex(x=>!String(x.scadenza).startsWith(String(anno)));
+  if(fuori>=0&&!confirm(`Riga ${fuori+1}: la scadenza non è nel ${anno}. Salvarla lo stesso tra le scadenze del ${anno}?`))return;
+  const campi=x=>({emitter_id:curId,anno,scadenza:x.scadenza,tributo:x.tributo,tipo:x.tipo,descrizione:(x.descrizione||'').trim(),importo:Number(x.importo)||0,pagato_il:x.pagato_il||null});
+  const tenuti=new Set(rows.filter(x=>x.id).map(x=>x.id));
+  const daTogliere=taxDeadlines.filter(x=>x.anno===anno&&!tenuti.has(x.id)).map(x=>x.id);
+  if(daTogliere.length){const{error}=await supabaseClient.from('tax_deadlines').delete().in('id',daTogliere);if(error){alert('Errore: '+error.message);return;}}
+  const agg=rows.filter(x=>x.id).map(x=>({id:x.id,...campi(x)}));
+  if(agg.length){const{error}=await supabaseClient.from('tax_deadlines').upsert(agg);if(error){alert('Errore: '+error.message);return;}}
+  const nuove=rows.filter(x=>!x.id).map(campi);
+  if(nuove.length){const{error}=await supabaseClient.from('tax_deadlines').insert(nuove);if(error){alert('Errore: '+error.message);return;}}
+  await loadTaxDeadlines();
+  renderFinanze();
 }
 // Variazione % (null se l'anno di confronto è zero)
 function varPct(cur,prev){return Math.abs(prev)>0.005?(cur-prev)/Math.abs(prev)*100:null;}
@@ -1898,6 +2035,7 @@ async function saveDoc(status,trancheId){
   const tipo=document.getElementById('d-tipo').value;
   const data=document.getElementById('d-data').value;
   if(!data){alert('Inserisci la data del documento.');return false;}
+  if(tipo==='nota_credito'&&!(editId?editPrevRef:pendingPrevRef)&&!confirm('Nota di credito senza "Fattura stornata": PDF e XML non indicheranno quale fattura storna. Salvare lo stesso?'))return false;
   // Trasferta in attesa di collegamento: si ricontrolla fresca da DB che non sia
   // nel frattempo finita in un altro documento, PRIMA di salvare (doppia fatturazione).
   const travelTripId=pendingTravelTripId&&rows.some(r=>r.travelTripId===pendingTravelTripId)?pendingTravelTripId:null;
@@ -2000,6 +2138,7 @@ function editDoc(id){
   rows=[...(d.righe||[])];
   document.getElementById('form-title').textContent='Modifica documento';
   document.getElementById('d-tipo').value=d.tipo;
+  updNcRef();
   document.getElementById('d-num').value=d.numero||'Assegnato all\'emissione';
   document.getElementById('d-data').value=d.data||'';document.getElementById('d-scad').value=d.scadenza||'';
   document.getElementById('d-cnome').value=d.cliente?.nome||'';document.getElementById('d-cpiva').value=d.cliente?.piva||'';
@@ -2714,7 +2853,7 @@ async function prtDoc(id,e){
   const cAddr=[d.cliente?.ind,[d.cliente?.cap,d.cliente?.comune,d.cliente?.prov?'('+d.cliente.prov.toUpperCase()+')':null].filter(Boolean).join(' ')].filter(Boolean).join(', ');
 
   // Label tipo documento
-  const tipoLabel=d.tipo==='proforma'?'FATTURA PROFORMA':d.tipo.toUpperCase();
+  const tipoLabel=d.tipo==='proforma'?'FATTURA PROFORMA':d.tipo==='nota_credito'?'NOTA DI CREDITO':d.tipo.toUpperCase();
   const tipoColor=d.tipo==='proforma'?'#6A3A9E':d.tipo==='fattura'?'#2D6A4F':'#1A5FA8';
 
   const rh=d.righe.map(r=>`<tr>
@@ -2723,7 +2862,10 @@ async function prtDoc(id,e){
     <td class="tr">${fe(r.qty*r.price)}</td>
   </tr>`).join('');
 
-  const refNote=d.prevRef?`<div class="nb" style="margin-top:3mm;font-size:8pt">Rif. documento: ${d.prevRef}</div>`:'';
+  const fattOrigPdf=d.tipo==='nota_credito'&&d.prevRef?docs.find(x=>x.tipo==='fattura'&&x.num===d.prevRef):null;
+  const refNote=d.prevRef?`<div class="nb" style="margin-top:3mm;font-size:8pt">${d.tipo==='nota_credito'
+    ?`Storno della fattura n. ${d.prevRef}${fattOrigPdf&&fattOrigPdf.data?' del '+fmtDateIT(fattOrigPdf.data):''}`
+    :`Rif. documento: ${d.prevRef}`}</div>`:'';
   const proformaNote=d.tipo==='proforma'?`<div class="nb" style="margin-top:3mm;background:#F0EBF8;color:#6A3A9E;font-size:8pt">⚠️ Questo documento non costituisce fattura fiscalmente valida. La fattura verrà emessa all'avvenuto pagamento.</div>`:'';
 
   openPrint(`<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><title>${d.num}</title>
@@ -2792,7 +2934,7 @@ ${logoHTML()}
   </tbody>
 </table>
 ${dicNuove&&!(d.ivaRate>0)?`<div class="nb" style="margin-top:3mm;font-size:8pt;color:#666">${DIC_IVA}${['fattura','proforma'].includes(d.tipo)?'<br>'+DIC_RITENUTA:''}</div>`:''}
-${T.baseBollo>77.47&&d.tipo!=='preventivo'?`<div class="nb" style="margin-top:3mm;font-size:8pt;color:#666">${dicNuove?DIC_BOLLO:'Imposta di bollo di € 2,00 assolta in modo virtuale ai sensi del D.M. 17/06/2014 (a carico del prestatore).'}</div>`:''}
+${Math.abs(T.baseBollo)>77.47&&d.tipo!=='preventivo'?`<div class="nb" style="margin-top:3mm;font-size:8pt;color:#666">${dicNuove?DIC_BOLLO:'Imposta di bollo di € 2,00 assolta in modo virtuale ai sensi del D.M. 17/06/2014 (a carico del prestatore).'}</div>`:''}
 ${d.note?`<div class="nb"><strong>Note:</strong> ${d.note}</div>`:''}
 ${s.iban?`<div class="nb" style="margin-top:3mm"><strong>Pagamento:</strong> Bonifico bancario — IBAN: ${s.iban}</div>`:''}
 ${refNote}${proformaNote}
@@ -2827,7 +2969,7 @@ async function convDoc(id, targetTipo, e){
   const{error}=await supabaseClient.from('invoices').update({archiviato:true}).eq('id',id);
   if(error){alert('Errore nell\'archiviazione del documento originale: '+error.message);return;}
   resetDoc();
-  document.getElementById('d-tipo').value=targetTipo;
+  document.getElementById('d-tipo').value=targetTipo;updNcRef();
   document.getElementById('d-data').value=oggiLocale();
   document.getElementById('d-cnome').value=d.cliente?.nome||'';document.getElementById('d-cpiva').value=d.cliente?.piva||'';
   document.getElementById('d-cemail').value=d.cliente?.email||'';document.getElementById('d-cind').value=d.cliente?.ind||'';
@@ -2957,12 +3099,19 @@ function fmtAmt(v){return Number(v).toFixed(2);}
 
 async function genXML(id,e){
   e&&e.stopPropagation();
-  const d=docs.find(x=>x.id===id);if(!d||d.tipo!=='fattura'){alert('Disponibile solo per le fatture.');return;}
+  const d=docs.find(x=>x.id===id);if(!d||(d.tipo!=='fattura'&&d.tipo!=='nota_credito')){alert('Disponibile solo per fatture e note di credito.');return;}
+  // Nota di credito = TipoDocumento TD04: importi POSITIVI (è il tipo documento
+  // a dire che è uno storno; nel gestionale le voci sono negative), fattura
+  // stornata in <DatiFattureCollegate>, niente DatiPagamento.
+  const isNC=d.tipo==='nota_credito';
+  const docLbl=isNC?'nota di credito':'fattura';
+  const fattOrig=isNC&&d.prevRef?docs.find(x=>x.tipo==='fattura'&&x.num===d.prevRef):null;
+  if(isNC&&!d.prevRef&&!confirm('Questa nota di credito non indica la fattura che storna: nell\'XML mancherà il riferimento (DatiFattureCollegate). Generare lo stesso?'))return;
   // Con la numerazione atomica (Modulo 4) una fattura in bozza non ha ancora un
   // numero: generare l'XML richiede prima l'emissione (Salva & inviato/pagato).
-  if(!d.num){alert('Questa fattura è ancora in bozza: emettila prima di generare l\'XML.');return;}
+  if(!d.num){alert(`Questa ${docLbl} è ancora in bozza: emettila prima di generare l\'XML.`);return;}
   // Senza righe non ci sarebbe nessun DatiRiepilogo: SDI scarterebbe la fattura.
-  if(!(d.righe||[]).length){alert('La fattura non ha voci: impossibile generare l\'XML.');return;}
+  if(!(d.righe||[]).length){alert(`La ${docLbl} non ha voci: impossibile generare l\'XML.`);return;}
 
   const s=settings;
 
@@ -3051,7 +3200,7 @@ async function genXML(id,e){
   // aliquota+Natura. Ogni gruppo diventa un <DatiRiepilogo> e il suo
   // ImponibileImporto è la somma esatta dei PrezzoTotale delle sue righe
   // (SDI scarta se un gruppo manca o se le somme non tornano).
-  const T=docTotals(d.righe,aliquota);
+  const T=docTotals(isNC?(d.righe||[]).map(r=>({...r,price:Math.abs(Number(r.price)||0)})):d.righe,aliquota);
   const righeCalc=T.linee;
   const totaleR=T.totale;
   // Bollo: importi senza IVA (N2.2 e N1) oltre 77,47 €
@@ -3130,7 +3279,7 @@ async function genXML(id,e){
 
     <DatiGenerali>
       <DatiGeneraliDocumento>
-        <TipoDocumento>TD01</TipoDocumento>
+        <TipoDocumento>${isNC?'TD04':'TD01'}</TipoDocumento>
         <Divisa>EUR</Divisa>
         <Data>${escXML(fmtDate(d.data))}</Data>
         <Numero>${escXML(d.num)}</Numero>${bolloSi?`
@@ -3138,10 +3287,15 @@ async function genXML(id,e){
           <BolloVirtuale>SI</BolloVirtuale>
           <ImportoBollo>2.00</ImportoBollo>
         </DatiBollo>`:''}
-        <ImportoTotaleDocumento>${fmtAmt(totaleR)}</ImportoTotaleDocumento>${d.note?`
-        <Causale>${escXML(cut(d.note,200))}</Causale>`:''}${dicNuove?[DIC_IVA,DIC_RITENUTA,...(bolloSi?[DIC_BOLLO]:[])].map(t=>`
+        <ImportoTotaleDocumento>${fmtAmt(totaleR)}</ImportoTotaleDocumento>${isNC&&d.prevRef?`
+        <Causale>${escXML(cut('Storno della fattura n. '+d.prevRef+(fattOrig&&fattOrig.data?' del '+fmtDateIT(fattOrig.data):''),200))}</Causale>`:''}${d.note?`
+        <Causale>${escXML(cut(d.note,200))}</Causale>`:''}${dicNuove?[DIC_IVA,...(isNC?[]:[DIC_RITENUTA]),...(bolloSi?[DIC_BOLLO]:[])].map(t=>`
         <Causale>${escXML(cut(t,200))}</Causale>`).join(''):''}
-      </DatiGeneraliDocumento>
+      </DatiGeneraliDocumento>${isNC&&d.prevRef?`
+      <DatiFattureCollegate>
+        <IdDocumento>${escXML(cut(d.prevRef,20))}</IdDocumento>${fattOrig&&fattOrig.data?`
+        <Data>${escXML(fmtDate(fattOrig.data))}</Data>`:''}
+      </DatiFattureCollegate>`:''}
     </DatiGenerali>
 
     <DatiBeniServizi>
@@ -3168,7 +3322,7 @@ ${T.gruppi.map(g=>`
       </DatiRiepilogo>`).join('')}
     </DatiBeniServizi>
 
-    <DatiPagamento>
+${isNC?'':`    <DatiPagamento>
       <CondizioniPagamento>TP02</CondizioniPagamento>
       <DettaglioPagamento>
         <ModalitaPagamento>MP05</ModalitaPagamento>${d.scadenza?`
@@ -3177,14 +3331,21 @@ ${T.gruppi.map(g=>`
         <IBAN>${escXML(s.iban.replace(/\s/g,'').toUpperCase())}</IBAN>`:''}
       </DettaglioPagamento>
     </DatiPagamento>
-
+`}
   </FatturaElettronicaBody>
 
 </p:FatturaElettronica>`;
 
-  // Nome file SDI: IT + PIVA + _numero.xml
+  // Nome file SDI: IT + PIVA + _progressivo (max 5 caratteri alfanumerici).
+  // SDI scarta un nome file già inviato (00002): il progressivo deve essere
+  // unico anche tra anni e tipi. Fatture: AA + numero a 3 cifre (27001);
+  // note di credito: N + AA + numero a 2 cifre (N2701). Fino al 2026 era il
+  // solo numero (00001), che dal 2027 si sarebbe ripetuto.
   const pf=pivaRaw.padStart(11,'0').slice(0,11);
-  const fileName=`IT${pf}_${numFattura.padStart(5,'0')}.xml`;
+  const aa=annoFattura.slice(2,4), nInt=parseInt(numFattura,10)||1;
+  const progr=isNC?'N'+aa+String(nInt).padStart(2,'0'):aa+String(nInt).padStart(3,'0');
+  if(progr.length>5){alert(`Numero ${nInt} troppo alto per il nome file SDI (${isNC?'max 99 note di credito':'max 999 fatture'} l'anno): serve un adeguamento del gestionale.`);return;}
+  const fileName=`IT${pf}_${progr}.xml`;
 
   // Download del file XML
   const blob=new Blob([xml],{type:'application/xml'});
@@ -3193,17 +3354,17 @@ ${T.gruppi.map(g=>`
 
   // Finestra con pulsante mailto (clic diretto) + dati da copiare a mano
   const to=settings.emailSdi||'sdi01@pec.fatturapa.it';
-  const oggetto=`Fattura elettronica ${d.num}`;
+  const oggetto=`${isNC?'Nota di credito elettronica':'Fattura elettronica'} ${d.num}`;
   const corpo=
 `Gentile Sistema di Interscambio,
 
-in allegato il file XML della fattura elettronica:
+in allegato il file XML della ${isNC?'nota di credito':'fattura'} elettronica:
 
 • File: ${fileName}
-• Numero fattura: ${d.num}
+• Numero ${isNC?'nota di credito':'fattura'}: ${d.num}${isNC&&d.prevRef?' (storno fattura '+d.prevRef+')':''}
 • Data: ${fmtDateIT(d.data)}
 • Cliente: ${d.cliente?.nome||'—'}
-• Importo: ${fe(d.totale||0)}
+• Importo: ${fe(Math.abs(d.totale||0))}
 
 Cordiali saluti,
 ${settings.nome||''}`.trim();
@@ -3246,7 +3407,11 @@ function renderFinanze(){
   const irpef=settings.irpef??15;
   const inps=settings.inps??26.23;
   const coeff=settings.coeff??78;
-  const acconto=settings.acconto||0;
+  // Acconti versati: dagli ACCONTI pagati nelle Scadenze fiscali dell'anno; se
+  // non ce ne sono, dal campo manuale delle Impostazioni (come prima)
+  const accRows=taxDeadlines.filter(x=>x.anno===anno&&x.tipo==='acconto');
+  const acconto=accRows.length?accRows.filter(x=>x.pagato_il).reduce((t,x)=>t+Number(x.importo||0),0):(settings.acconto||0);
+  document.getElementById('f-acconto-lbl').textContent=accRows.length?'Acconti versati (dalle Scadenze fiscali)':'Acconti già versati (da Impostazioni)';
   const hasSettings=(irpef>0&&inps>0&&coeff>0);
   document.getElementById('forf-warning').style.display=hasSettings?'none':'block';
   // Base imponibile: solo i compensi; i rimborsi spese (N2.2 analitici e N1) non sono tassati
@@ -3285,6 +3450,7 @@ function renderFinanze(){
   }
 
   renderConfronto(anno);
+  renderScadenzeFiscali(anno);
 
   // Registro incassi = fatture definitive (la fattura si emette a pagamento avvenuto)
   const pagati=docs.filter(d=>d.tipo==='fattura'&&!d.archiviato).sort((a,b)=>(b.dataPagamento||b.data||'').localeCompare(a.dataPagamento||a.data||''));
@@ -3392,6 +3558,14 @@ function creaNotaCredito(id,e){
   resetDoc();
   document.getElementById('d-tipo').value='nota_credito';
   document.getElementById('d-data').value=oggiLocale();
+  fillNcFromFattura(d);
+  goTo('nuovo');
+  showToast();
+}
+// Riempie il form della nota di credito dalla fattura stornata: cliente, IVA e
+// righe con prezzo negativo, riferimento (prev_ref = numero fattura, usato in
+// PDF e XML TD04 per DatiFattureCollegate).
+function fillNcFromFattura(d){
   document.getElementById('d-cnome').value=d.cliente?.nome||'';document.getElementById('d-cpiva').value=d.cliente?.piva||'';
   document.getElementById('d-cemail').value=d.cliente?.email||'';document.getElementById('d-cind').value=d.cliente?.ind||'';
   document.getElementById('d-ccap').value=d.cliente?.cap||'';document.getElementById('d-ccomune').value=d.cliente?.comune||'';
@@ -3401,11 +3575,36 @@ function creaNotaCredito(id,e){
   // La nota di credito non porta con sé il legame alla trasferta (resta sulla fattura)
   rows=(d.righe||[]).map(r=>({...r,id:String(Date.now()+Math.random()),price:-Math.abs(r.price),travelTripId:undefined}));
   renderRows();
-  pendingPrevRef=d.num;
+  if(editId)editPrevRef=d.num;else pendingPrevRef=d.num;
   editClientRef=(d.clientId&&d.clientTipo)?{id:d.clientId,tipo:d.clientTipo}:null;
   document.getElementById('form-title').textContent=`Nota di credito — storno fattura ${d.num}`;
-  goTo('nuovo');
-  showToast();
+  updNcRef();
+}
+// Campo "Fattura stornata": visibile solo per le note di credito; bloccato se la
+// nota è già emessa (numero assegnato: il riferimento è già nell'XML inviato).
+function updNcRef(){
+  const isNC=document.getElementById('d-tipo').value==='nota_credito';
+  const row=document.getElementById('nc-ref-row');row.style.display=isNC?'':'none';
+  if(!isNC)return;
+  const ref=editId?editPrevRef:pendingPrevRef;
+  const fatt=docs.filter(x=>x.tipo==='fattura'&&x.num&&!x.archiviato).sort((a,b)=>(b.data||'').localeCompare(a.data||''));
+  const sel=document.getElementById('d-ncref');
+  sel.innerHTML='<option value="">— scegli la fattura da stornare —</option>'+fatt.map(f=>
+    `<option value="${esc(f.num)}"${f.num===ref?' selected':''}>${esc(f.num)} · ${fmtDateIT(f.data)} · ${esc(f.cliente?.nome||'—')} · ${fe(f.totale||0)}</option>`).join('')+
+    (ref&&!fatt.some(f=>f.num===ref)?`<option value="${esc(ref)}" selected>${esc(ref)}</option>`:'');
+  sel.disabled=!!editNumero;
+  document.getElementById('nc-ref-hint').style.display=editNumero?'none':'';
+}
+function ncRefChange(){
+  const num=document.getElementById('d-ncref').value;
+  if(!num){if(editId)editPrevRef=null;else pendingPrevRef=null;return;}
+  const f=docs.find(x=>x.tipo==='fattura'&&x.num===num);if(!f)return;
+  const hasRows=rows.some(r=>(r.desc||'').trim()||Number(r.price));
+  if(hasRows&&!confirm(`Sostituire cliente e righe con quelli della fattura ${num}?\n\nAnnulla = tieni le righe attuali e collega solo il riferimento.`)){
+    if(editId)editPrevRef=num;else pendingPrevRef=num;
+    return;
+  }
+  fillNcFromFattura(f);
 }
 
 // ══ PIANO TRANCHE (fatturazione a tranche da preventivo) ══
@@ -3601,7 +3800,7 @@ async function generaDaTranche(trancheId,targetTipo,e){
   // una sola riga (la tranche) e SENZA archiviare il preventivo: le altre
   // tranche del piano possono ancora essere da fatturare.
   resetDoc();
-  document.getElementById('d-tipo').value=targetTipo;
+  document.getElementById('d-tipo').value=targetTipo;updNcRef();
   document.getElementById('d-data').value=oggiLocale();
   document.getElementById('d-cnome').value=prev.cliente_nome||'';
   document.getElementById('d-cpiva').value=prev.cliente_piva||'';
