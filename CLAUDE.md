@@ -267,3 +267,12 @@ previsione tasse in dashboard/finanze contano solo i compensi.
 di credito non lo copia). Le righe delle trasferte (`tripRows`) leggono
 `travel_trip_expenses` di GESPP: una riga per spesa con fornitore, tratta
 (pedaggi), numero, data; i pedaggi senza numero dicono "transito del".
+
+**Totali annuali in Dashboard/Finanze = `docFiscali(anno)`.** Fatture e note di
+credito EMESSE (con numero), non archiviate, per data del documento: le bozze
+non contano, le note di credito (voci con prezzo negativo) riducono compensi o
+rimborsi secondo la voce stornata. Sintesi dell'anno precedente
+(`sintesiAnno`) e confronto anno/anno precedente (`renderConfronto`: a pari
+data con `finoConfronto`, mese per mese con grafico, per cliente) si basano
+sulla stessa funzione: chi cambia cosa conta come fatturato lo cambia lì.
+Le note di credito NON hanno ancora l'XML (TD04): `genXML` accetta solo fatture.

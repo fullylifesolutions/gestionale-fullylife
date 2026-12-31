@@ -334,6 +334,18 @@ textarea{resize:vertical;min-height:58px}
     </div>
   </div>
 
+  <!-- Sintesi anno precedente (riempita da renderFinanze) -->
+  <div class="card" id="f-prev-card" style="display:none">
+    <div class="card-head"><div class="hl"><div class="ci">🗂️</div><div><h3 id="f-prev-title">Sintesi anno precedente</h3><p>Fatture definitive dell'anno; imposte stimate con le aliquote attuali</p></div></div></div>
+    <div class="card-body" id="f-prev-body"></div>
+  </div>
+
+  <!-- Confronto con l'anno precedente (riempito da renderFinanze) -->
+  <div class="card" id="f-cmp-card" style="display:none">
+    <div class="card-head"><div class="hl"><div class="ci">📈</div><div><h3 id="f-cmp-title">Confronto con l'anno precedente</h3><p>Compensi (esclusi rimborsi spese), al netto delle note di credito</p></div></div></div>
+    <div class="card-body" id="f-cmp-body"></div>
+  </div>
+
   <!-- Registro incassi -->
   <div class="card">
     <div class="card-head"><div class="hl"><div class="ci">💳</div><div><h3>Registro incassi</h3><p>Storico pagamenti ricevuti</p></div></div>
@@ -1492,7 +1504,8 @@ function showMsg(text,type){const bg=type==='warn'?'var(--amber)':type==='error'
 function renderDash(){
   const anno=parseInt(settings.anno||new Date().getFullYear());
   // Fatturato = fatture definitive dell'anno (escluse archiviate)
-  const fattAnno=docs.filter(d=>d.tipo==='fattura'&&!d.archiviato&&(d.data||'').startsWith(anno));
+  // fatture + note di credito emesse dell'anno (vedi docFiscali)
+  const fattAnno=docFiscali(anno);
   const tf=fattAnno.reduce((s,d)=>s+d.totale,0);
   // Soglia forfettario: solo i compensi (compenso + chilometrico), non i rimborsi spese
   const tc=fattAnno.reduce((s,d)=>s+docCompensi(d),0);
@@ -1509,7 +1522,8 @@ function renderDash(){
   // Da incassare = proforma non archiviate e non pagate (la fattura si emette a pagamento avvenuto)
   const di=docs.filter(d=>d.tipo==='proforma'&&!d.archiviato&&d.status!=='pagato').reduce((s,d)=>s+d.totale,0);
   // Pagati = fatture definitive (escluse archiviate)
-  const pg=docs.filter(d=>d.tipo==='fattura'&&!d.archiviato).length;
+  const pg=fattAnno.filter(d=>d.tipo==='fattura').length;
+  const nNC=fattAnno.length-pg;
   const LIMITE=85000;
   const pct=Math.min(100,tc/LIMITE*100);
   const barColor=pct>=90?'var(--red)':pct>=70?'var(--amber)':'var(--green)';
@@ -1522,11 +1536,12 @@ function renderDash(){
     '<div class="stat"><div class="stat-label">Fatturato '+anno+'</div><div class="stat-val">'+fe(tf)+'</div><div class="stat-sub">'+pct.toFixed(0)+'% del limite forfettario (compensi '+fe(tc)+')</div></div>'+
     '<div class="stat"><div class="stat-label">Da incassare</div><div class="stat-val" style="'+diColor+'">'+fe(di)+'</div><div class="stat-sub">proforma in attesa</div></div>'+
     '<div class="stat"><div class="stat-label">Preventivi aperti</div><div class="stat-val">'+fe(tp)+'</div><div class="stat-sub">'+preventiviAperti.length+' doc</div></div>'+
-    '<div class="stat"><div class="stat-label">Fatture emesse</div><div class="stat-val">'+pg+'</div><div class="stat-sub">nel '+anno+'</div></div>';
+    '<div class="stat"><div class="stat-label">Fatture emesse</div><div class="stat-val">'+pg+'</div><div class="stat-sub">nel '+anno+(nNC?' · '+nNC+' note di credito':'')+'</div></div>';
 
   // Barra limite — rimuovi se esiste già
   const oldBar=document.getElementById('dash-forf-bar');if(oldBar)oldBar.remove();
   const oldAlert=document.getElementById('dash-scad-alert');if(oldAlert)oldAlert.remove();
+  const oldPrev=document.getElementById('dash-prev-year');if(oldPrev)oldPrev.remove();
 
   const barDiv=document.createElement('div');
   barDiv.id='dash-forf-bar';
@@ -1535,7 +1550,7 @@ function renderDash(){
     '<div style="background:var(--bg);border-radius:99px;height:8px;overflow:hidden;border:1px solid var(--border)">'+
     '<div style="height:100%;border-radius:99px;width:'+pct.toFixed(1)+'%;background:'+barColor+';transition:width .5s"></div></div>'+
     '<div style="display:flex;justify-content:space-between;margin-top:4px;font-size:.73rem;color:var(--ink-2)">'+
-    '<span>'+fe(tf)+' fatturati nel '+anno+'</span><span>Residuo: '+fe(Math.max(0,LIMITE-tf))+'</span></div>';
+    '<span>'+fe(tc)+' di compensi nel '+anno+'</span><span>Residuo: '+fe(Math.max(0,LIMITE-tc))+'</span></div>';
   document.getElementById('dash-stats').insertAdjacentElement('afterend', barDiv);
 
   if(urgenti.length){
@@ -1545,6 +1560,26 @@ function renderDash(){
     alertDiv.onclick=function(){goTo('scadenzario');};
     alertDiv.innerHTML='⚠️ <strong>'+urgenti.length+' documento'+(urgenti.length>1?'i':'')+'</strong> in scadenza entro 7 giorni o già scadut'+(urgenti.length>1?'i':'o')+'. <span style="color:var(--accent);text-decoration:underline">Vedi scadenzario →</span>';
     barDiv.insertAdjacentElement('afterend', alertDiv);
+  }
+
+  // Sintesi anno precedente (solo se ci sono fatture)
+  const P=sintesiAnno(anno-1);
+  if(P.n){
+    const prevDiv=document.createElement('div');
+    prevDiv.id='dash-prev-year';
+    prevDiv.style.cssText='background:var(--bg);border:1px solid var(--border);border-radius:var(--r8);padding:10px 14px;margin-bottom:16px;font-size:.8rem;color:var(--ink-2);cursor:pointer';
+    prevDiv.title='Dettaglio in Finanze';
+    prevDiv.onclick=function(){goTo('finanze');};
+    // confronto a pari data: 1/1–oggi dell'anno in corso contro lo stesso periodo dell'anno prima
+    const fino=finoConfronto(anno), C=sintesiAnno(anno,fino), Cp=sintesiAnno(anno-1,fino);
+    const periodo=fino==='12-31'?'anno intero':'1/1–'+parseInt(fino.slice(3),10)+'/'+parseInt(fino.slice(0,2),10);
+    prevDiv.innerHTML='<strong style="color:var(--ink)">'+P.anno+' in sintesi</strong> · '+P.n+' fattur'+(P.n===1?'a':'e')+
+      (P.nc?' e '+P.nc+' note di credito':'')+
+      ' · fatturato '+fe(P.totale)+' · compensi '+fe(P.compensi)+' ('+P.pctLimite.toFixed(0)+'% del limite)'+
+      (Math.abs(P.rimborsi)>0.005?' · rimborsi '+fe(P.rimborsi):'')+' · imposta + INPS stimate '+fe(P.imposta+P.inps)+
+      '<div style="margin-top:5px"><strong style="color:var(--ink)">A pari data</strong> ('+periodo+') · compensi '+anno+' '+fe(C.compensi)+
+      ' contro '+fe(Cp.compensi)+' nel '+(anno-1)+' · '+fmtVar(C.compensi,Cp.compensi)+'</div>';
+    (document.getElementById('dash-scad-alert')||barDiv).insertAdjacentElement('afterend', prevDiv);
   }
 
   const rec=docs.filter(d=>!d.archiviato).slice(0,5);
@@ -1719,6 +1754,112 @@ function docTotals(righe,rt){
 }
 // Compensi di un documento salvato (base della soglia forfettario)
 function docCompensi(d){return docTotals(d.righe,d.ivaRate).compensi;}
+// Documenti che contano per fatturato, limite forfettario e tasse di un anno:
+// fatture e note di credito EMESSE (con numero; le bozze no), non archiviate.
+// Le note di credito hanno importi negativi voce per voce, quindi riducono
+// compensi o rimborsi secondo la voce stornata, nell'anno della LORO data.
+// `fino` (MM-GG, facoltativo) limita al periodo 1/1–fino, per i confronti a pari data.
+function docFiscali(anno,fino){
+  return docs.filter(d=>(d.tipo==='fattura'||d.tipo==='nota_credito')&&d.num&&!d.archiviato&&(d.data||'').startsWith(String(anno))&&(!fino||d.data.slice(5,10)<=fino));
+}
+// Sintesi di un anno: compensi e rimborsi dalle voci, imposte stimate con le
+// aliquote ATTUALI delle Impostazioni (per l'anno precedente è solo un ordine di
+// grandezza: i conti veri li fa il commercialista con la dichiarazione).
+function sintesiAnno(anno,fino){
+  const f=docFiscali(anno,fino);
+  const r={anno,n:f.filter(d=>d.tipo==='fattura').length,nc:f.filter(d=>d.tipo==='nota_credito').length,totale:0,compensi:0,rimborsi:0};
+  f.forEach(d=>{const T=docTotals(d.righe,d.ivaRate);r.totale+=d.totale||0;r.compensi+=T.compensi;r.rimborsi+=T.rimborsi;});
+  const coeff=settings.coeff??78, irpef=settings.irpef??15, inps=settings.inps??26.23;
+  r.imponibile=Math.max(0,r.compensi)*(coeff/100);
+  r.imposta=r.imponibile*(irpef/100);
+  r.inps=r.imponibile*(inps/100);
+  r.pctLimite=r.compensi/85000*100;
+  return r;
+}
+// Compensi per mese (indice 0–11) e per cliente di un anno
+function compensiPerMese(anno){
+  const m=Array(12).fill(0);
+  docFiscali(anno).forEach(d=>{m[parseInt(d.data.slice(5,7),10)-1]+=docCompensi(d);});
+  return m;
+}
+function compensiPerCliente(anno){
+  const c={};
+  docFiscali(anno).forEach(d=>{
+    const nome=(d.cliente&&d.cliente.nome)||'—';
+    const k=d.clientId||nome.trim().toLowerCase();
+    (c[k]=c[k]||{nome,v:0}).v+=docCompensi(d);
+  });
+  return c;
+}
+// Confronto compensi anno vs anno precedente: a pari data, mese per mese
+// (grafico + tabella con progressivi), per cliente. Colori del grafico validati
+// (dataviz): anno corrente = accent, anno precedente = ocra #C9822B.
+const CMP_COL_CUR='#1A5FA8', CMP_COL_PREV='#C9822B';
+const MESI_BREVI=['Gen','Feb','Mar','Apr','Mag','Giu','Lug','Ago','Set','Ott','Nov','Dic'];
+function renderConfronto(anno){
+  const card=document.getElementById('f-cmp-card');
+  const prev=anno-1;
+  if(!docFiscali(anno).length&&!docFiscali(prev).length){card.style.display='none';return;}
+  card.style.display='';
+  document.getElementById('f-cmp-title').textContent=`Confronto ${anno} / ${prev}`;
+  const fino=finoConfronto(anno), C=sintesiAnno(anno,fino), Cp=sintesiAnno(prev,fino);
+  const periodo=fino==='12-31'?'Anno intero':`Dal 1/1 al ${parseInt(fino.slice(3),10)}/${parseInt(fino.slice(0,2),10)}`;
+  const mc=compensiPerMese(anno), mp=compensiPerMese(prev);
+  // mesi futuri dell'anno in corso: niente barra né valore
+  const ultimoMese=fino==='12-31'?11:parseInt(fino.slice(0,2),10)-1;
+  const max=Math.max(1,...mc,...mp);
+  const h=v=>Math.max(0,v)/max*120;
+  const bar=(v,col,tit)=>`<div title="${tit}" style="width:11px;height:${h(v).toFixed(1)}px;min-height:${v>0.005?2:0}px;background:${col};border-radius:4px 4px 0 0"></div>`;
+  const chart=`<div style="display:flex;align-items:flex-end;gap:2px;height:124px;border-bottom:1px solid var(--border);padding:0 2px">${
+    MESI_BREVI.map((m,i)=>`<div style="flex:1;display:flex;justify-content:center;align-items:flex-end;gap:2px;height:100%">${
+      bar(mp[i],CMP_COL_PREV,`${m} ${prev}: ${fe(mp[i])}`)+(i<=ultimoMese?bar(mc[i],CMP_COL_CUR,`${m} ${anno}: ${fe(mc[i])}`):'<div style="width:11px"></div>')}</div>`).join('')}</div>
+    <div style="display:flex;gap:2px;padding:0 2px">${MESI_BREVI.map(m=>`<div style="flex:1;text-align:center;font-size:.68rem;color:var(--ink-2);padding-top:3px">${m}</div>`).join('')}</div>`;
+  const leg=(col,t)=>`<span style="display:inline-flex;align-items:center;gap:5px;margin-right:14px"><span style="width:10px;height:10px;border-radius:3px;background:${col}"></span>${t}</span>`;
+  let pc=0,pp=0;
+  const th='style="text-align:right;padding:5px 6px;font-weight:500;color:var(--ink-2);border-bottom:1px solid var(--border)"';
+  const td='style="text-align:right;padding:4px 6px;border-bottom:1px solid var(--border)"';
+  const righeMesi=MESI_BREVI.map((m,i)=>{
+    const fut=i>ultimoMese; pp+=mp[i]; if(!fut)pc+=mc[i];
+    return `<tr><td style="padding:4px 6px;border-bottom:1px solid var(--border)">${m}</td><td ${td}>${fut?'—':fe(mc[i])}</td><td ${td}>${fe(mp[i])}</td><td ${td}>${fut?'—':fmtVar(mc[i],mp[i])}</td><td ${td}>${fut?'—':fe(pc)}</td><td ${td}>${fe(pp)}</td></tr>`;
+  }).join('');
+  // per cliente: i 10 con i compensi più alti in uno dei due anni, gli altri raggruppati
+  const cc=compensiPerCliente(anno), cp=compensiPerCliente(prev);
+  const chiavi=[...new Set([...Object.keys(cc),...Object.keys(cp)])]
+    .map(k=>({nome:(cc[k]||cp[k]).nome,cur:cc[k]?cc[k].v:0,prev:cp[k]?cp[k].v:0}))
+    .sort((a,b)=>Math.max(b.cur,b.prev)-Math.max(a.cur,a.prev));
+  const top=chiavi.slice(0,10), altri=chiavi.slice(10);
+  if(altri.length)top.push({nome:`Altri ${altri.length} clienti`,cur:altri.reduce((s,x)=>s+x.cur,0),prev:altri.reduce((s,x)=>s+x.prev,0),altri:true});
+  const righeCli=top.map(x=>`<tr><td style="padding:4px 6px;border-bottom:1px solid var(--border)${x.altri?';color:var(--ink-2)':''}">${esc(x.nome)}</td><td ${td}>${fe(x.cur)}</td><td ${td}>${fe(x.prev)}</td><td ${td}>${fmtVar(x.cur,x.prev)}</td></tr>`).join('');
+  document.getElementById('f-cmp-body').innerHTML=`
+    <div class="grid3" style="margin-bottom:14px">
+      <div class="stat" style="background:var(--bg)"><div class="stat-label">Compensi ${anno}</div><div class="stat-val">${fe(C.compensi)}</div><div class="stat-sub">${periodo}</div></div>
+      <div class="stat" style="background:var(--bg)"><div class="stat-label">Compensi ${prev}</div><div class="stat-val">${fe(Cp.compensi)}</div><div class="stat-sub">stesso periodo</div></div>
+      <div class="stat" style="background:var(--bg)"><div class="stat-label">Variazione</div><div class="stat-val">${fmtVar(C.compensi,Cp.compensi)}</div><div class="stat-sub">${fe(C.compensi-Cp.compensi)}</div></div>
+    </div>
+    <div style="font-size:.78rem;color:var(--ink-2);margin-bottom:8px">${leg(CMP_COL_PREV,String(prev))}${leg(CMP_COL_CUR,String(anno))}<span style="color:var(--ink-3)">Compensi per mese · passa sopra una barra per l'importo</span></div>
+    ${chart}
+    <div style="overflow-x:auto;margin-top:16px"><table style="width:100%;border-collapse:collapse;font-size:.8rem">
+      <thead><tr><th ${th.replace('right','left')}>Mese</th><th ${th}>${anno}</th><th ${th}>${prev}</th><th ${th}>Var.</th><th ${th}>Progressivo ${anno}</th><th ${th}>Progressivo ${prev}</th></tr></thead>
+      <tbody>${righeMesi}</tbody></table></div>
+    <div style="font-size:.85rem;font-weight:600;margin:18px 0 6px">Per cliente</div>
+    ${top.length?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.8rem">
+      <thead><tr><th ${th.replace('right','left')}>Cliente</th><th ${th}>${anno}</th><th ${th}>${prev}</th><th ${th}>Var.</th></tr></thead>
+      <tbody>${righeCli}</tbody></table></div>`:'<p style="font-size:.8rem;color:var(--ink-2)">Nessun compenso.</p>'}
+    <p style="font-size:.72rem;color:var(--ink-3);margin-top:10px">Anni interi per cliente; per l'anno in corso il confronto equo è quello a pari data in alto.</p>`;
+}
+// Variazione % (null se l'anno di confronto è zero)
+function varPct(cur,prev){return Math.abs(prev)>0.005?(cur-prev)/Math.abs(prev)*100:null;}
+function fmtVar(cur,prev){
+  const v=varPct(cur,prev);
+  if(v===null)return Math.abs(cur)>0.005?'<span style="color:var(--ink-2)">nuovo</span>':'—';
+  const col=v>0.05?'var(--green)':v<-0.05?'var(--red)':'var(--ink-2)';
+  return `<span style="color:${col}">${v>0?'+':''}${v.toFixed(0)}%</span>`;
+}
+// Fino a che giorno confrontare: oggi per l'anno in corso, tutto l'anno per gli altri
+function finoConfronto(anno){
+  const oggi=oggiLocale();
+  return String(anno)===oggi.slice(0,4)?oggi.slice(5,10):'12-31';
+}
 function addRow(p){rows.push({id:String(Date.now()),desc:p?p.nome:'',qty:1,um:p?p.um:'ora',price:p?p.prezzo:0,cat:'compenso'});renderRows();}
 function renderRows(){
   const c=document.getElementById('rows-c');
@@ -3086,7 +3227,8 @@ function fe(v){return'€ '+Number(v).toLocaleString('it-IT',{minimumFractionDig
 // ══ FINANZE ══
 function renderFinanze(){
   const anno=parseInt(settings.anno||new Date().getFullYear());
-  const fatture=docs.filter(d=>d.tipo==='fattura'&&!d.archiviato&&(d.data||'').startsWith(anno));
+  // fatture + note di credito emesse dell'anno (vedi docFiscali)
+  const fatture=docFiscali(anno);
   // Soglia forfettario: solo i compensi (compenso + chilometrico), non i rimborsi spese
   // Compensi e rimborsi si leggono dalle voci (mai per differenza dal totale, che contiene l'IVA)
   const compensi=fatture.reduce((s,d)=>s+docCompensi(d),0);
@@ -3123,6 +3265,26 @@ function renderFinanze(){
   document.getElementById('f-acconto').textContent=`- ${fe(acconto)}`;
   document.getElementById('f-saldo').textContent=fe(saldo);
   document.getElementById('f-saldo').style.color=saldo>0?'var(--red)':'var(--green)';
+
+  // Sintesi anno precedente
+  const P=sintesiAnno(anno-1);
+  document.getElementById('f-prev-card').style.display=P.n?'':'none';
+  if(P.n){
+    document.getElementById('f-prev-title').textContent='Sintesi '+P.anno;
+    const st=(l,v,sub,bg)=>`<div class="stat" style="background:${bg||'var(--bg)'}"><div class="stat-label">${l}</div><div class="stat-val">${v}</div><div class="stat-sub">${sub}</div></div>`;
+    document.getElementById('f-prev-body').innerHTML=
+      `<div class="grid3" style="margin-bottom:11px">${
+        st('Fatturato',fe(P.totale),P.n+' fattur'+(P.n===1?'a':'e')+' emess'+(P.n===1?'a':'e')+(P.nc?', '+P.nc+' note di credito':''))+
+        st('Compensi',fe(P.compensi),P.pctLimite.toFixed(1)+'% del limite di 85.000 €')+
+        st('Rimborsi spese',fe(P.rimborsi),'esclusi da limite e tasse')}</div>
+      <div class="grid3">${
+        st('Reddito imponibile',fe(P.imponibile),'Compensi × '+(settings.coeff??78)+'%')+
+        st('Imposta stimata',fe(P.imposta),'Aliquota '+(settings.irpef??15)+'%','var(--red-l)')+
+        st('INPS stimata',fe(P.inps),'Aliquota '+(settings.inps??26.23)+'%','var(--amber-l)')}</div>
+      <p style="font-size:.72rem;color:var(--ink-3);margin-top:10px">⚠️ Stima indicativa: gli importi definitivi del ${P.anno} (saldo e base per gli acconti) sono quelli della dichiarazione preparata dal commercialista.</p>`;
+  }
+
+  renderConfronto(anno);
 
   // Registro incassi = fatture definitive (la fattura si emette a pagamento avvenuto)
   const pagati=docs.filter(d=>d.tipo==='fattura'&&!d.archiviato).sort((a,b)=>(b.dataPagamento||b.data||'').localeCompare(a.dataPagamento||a.data||''));
