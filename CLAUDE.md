@@ -280,8 +280,8 @@ Il confronto è chiuso di default (stato in localStorage `fl_confronto_aperto`).
 **Note di credito XML (TD04).** `genXML` gestisce fatture (TD01) e note di
 credito (TD04): per le NC importi POSITIVI (`Math.abs` sulle voci, negative nel
 gestionale), fattura stornata in `DatiFattureCollegate` da `prev_ref`, niente
-DatiPagamento, bollo virtuale come per le fatture (da confermare col
-commercialista). Il riferimento si sceglie nel form col campo "Fattura
+DatiPagamento, bollo virtuale come per le fatture (confermato dal
+commercialista, dicembre 2026). Il riferimento si sceglie nel form col campo "Fattura
 stornata" (`updNcRef`/`ncRefChange`/`fillNcFromFattura`) o nasce dal pulsante
 "Nota credito" sulla fattura.
 
